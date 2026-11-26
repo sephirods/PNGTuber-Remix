@@ -226,6 +226,7 @@ func _on_mode_changed(new_mode: int) -> void:
 
 	match new_mode:
 		0, 2:
+			%TopBar.show()
 			preview_mode_check.show()
 			hide_ui_button.button_pressed = true
 			hide_ui_button.show()
