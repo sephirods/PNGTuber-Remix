@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://crajmo75eduvg" path="res://Scripts/UI/LeftPanel/sprite_preview.gd" id="1_3a5ns"]
 
 [node name="BG" type="Panel"]
-custom_minimum_size = Vector2(0, 150)
+custom_minimum_size = Vector2(140, 68)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -36,15 +36,17 @@ script = ExtResource("1_3a5ns")
 
 [node name="Preview" type="PanelContainer" parent="MarginContainer/VBoxContainer/SpritePreview"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(85, 100)
+custom_minimum_size = Vector2(50, 44)
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 
 [node name="CurrentSelected" type="TextureRect" parent="MarginContainer/VBoxContainer/SpritePreview/Preview"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(79, 79)
+custom_minimum_size = Vector2(40, 40)
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 mouse_filter = 0
 expand_mode = 1
 stretch_mode = 5
@@ -52,15 +54,17 @@ metadata/_edit_use_anchors_ = true
 
 [node name="PreviewNormal" type="PanelContainer" parent="MarginContainer/VBoxContainer/SpritePreview"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(85, 100)
+custom_minimum_size = Vector2(50, 44)
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 
 [node name="CurrentSelectedNormal" type="TextureRect" parent="MarginContainer/VBoxContainer/SpritePreview/PreviewNormal"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(79, 79)
+custom_minimum_size = Vector2(40, 40)
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 mouse_filter = 0
 expand_mode = 1
 stretch_mode = 5

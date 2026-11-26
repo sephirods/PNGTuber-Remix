@@ -1,7 +1,12 @@
 extends RefCounted
 class_name ImageData
 
-var runtime_texture = null
+var cached_png_bytes: PackedByteArray = PackedByteArray()
+var runtime_texture = null:
+	set(value):
+		if runtime_texture != value:
+			runtime_texture = value
+			cached_png_bytes = PackedByteArray()
 var anim_texture 
 var img_animated : bool = false
 var is_apng : bool = false
@@ -17,8 +22,13 @@ var id : int = randi()
 
 
 func get_data() -> Dictionary:
+	var tex_bytes: PackedByteArray = PackedByteArray()
+	if runtime_texture != null:
+		if cached_png_bytes.is_empty():
+			cached_png_bytes = runtime_texture.get_image().save_png_to_buffer()
+		tex_bytes = cached_png_bytes
 	var data : Dictionary = {
-		runtime_texture = runtime_texture.get_image().save_png_to_buffer() if runtime_texture != null else [],
+		runtime_texture = tex_bytes,
 		anim_texture = anim_texture,
 		img_animated = img_animated,
 		is_apng = is_apng,
@@ -31,6 +41,25 @@ func get_data() -> Dictionary:
 	}
 	return data
 
+func prepare_async_data() -> Dictionary:
+	var raw_img: Image = null
+	if runtime_texture != null and cached_png_bytes.is_empty():
+		raw_img = runtime_texture.get_image()
+	return {
+		"image_obj": self,
+		"raw_img": raw_img,
+		"runtime_texture": cached_png_bytes.duplicate(),
+		"anim_texture": anim_texture,
+		"img_animated": img_animated,
+		"is_apng": is_apng,
+		"image_data": image_data,
+		"image_name": image_name,
+		"trimmed": trimmed,
+		"offset": offset,
+		"id": id,
+		"sprite_sheet": sprite_sheet,
+	}
+
 func set_data(_data : Dictionary):
 	if _data.get("runtime_texture", null) != null:
 		var img = Image.new()
@@ -38,6 +67,7 @@ func set_data(_data : Dictionary):
 			img.load_png_from_buffer(_data.runtime_texture)
 			var texture = ImageTexture.create_from_image(img)
 			runtime_texture = texture
+			cached_png_bytes = _data.runtime_texture
 		if runtime_texture != null:
 			if runtime_texture.get_size().x > 1280 or runtime_texture.get_size().y > 1280:
 				Global.show_warning = true

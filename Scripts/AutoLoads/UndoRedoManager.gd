@@ -1,28 +1,61 @@
 extends RefCounted
 class_name UndoRedoManager
 
+const MAX_HISTORY: int = 10
+
 static var undo_data : Array = []
 static var redo_data : Array = []
 
 static func push_data(data : Variant = null):
-	if data == null: return
+	if data == null:
+		return
+	redo_data.clear()
 	undo_data.append(data)
-	#print(data)
+	while undo_data.size() > MAX_HISTORY:
+		undo_data.pop_front()
+	Global.mark_dirty()
+
+static func push_scene_snapshot() -> void:
+	push_data(SaveAndLoad.capture_memory_snapshot())
+
+static func _append_undo(data: Variant) -> void:
+	undo_data.append(data)
+	while undo_data.size() > MAX_HISTORY:
+		undo_data.pop_front()
+
+static func _append_redo(data: Variant) -> void:
+	redo_data.append(data)
+	while redo_data.size() > MAX_HISTORY:
+		redo_data.pop_front()
+
+static func resolve_sprite_node(node_ref: Variant, sprite_id: Variant) -> Node:
+	if node_ref != null and is_instance_valid(node_ref):
+		return node_ref
+	if sprite_id != null:
+		for s in Global.get_tree().get_nodes_in_group("Sprites"):
+			if s != null and is_instance_valid(s) and s.sprite_id == sprite_id:
+				return s
+	return null
 
 static func undo():
 	if undo_data.size() == 0:
 		print("no data to undo")
 		return
+	Global.mark_dirty()
 	
 	var data = undo_data.pop_back()
-	if data is Array:
+	if data is Array and not data.is_empty():
 		if data[0].has("node"):
 			undo_action_object(data)
 		elif data[0].has("layer"):
 			undo_mesh_layer(data)
 			
 	elif data is Dictionary:
-		if data.has("tree"):
+		if data.get("scene_snapshot", false):
+			var current_snap := SaveAndLoad.capture_memory_snapshot()
+			_append_redo(current_snap)
+			SaveAndLoad.restore_memory_snapshot(data)
+		elif data.has("tree"):
 			undo_tree(data)
 		elif data.has("sprite_container"):
 			undo_sprite_container(data)
@@ -33,15 +66,20 @@ static func redo():
 	if redo_data.size() == 0:
 		print("no data to redo")
 		return
+	Global.mark_dirty()
 	
 	var data = redo_data.pop_back() 
-	if data is Array:
+	if data is Array and not data.is_empty():
 		if data[0].has("node"):
 			redo_action_object(data)
 		elif data[0].has("layer"):
 			redo_mesh_layer(data)
 	elif data is Dictionary:
-		if data.has("tree"):
+		if data.get("scene_snapshot", false):
+			var current_snap := SaveAndLoad.capture_memory_snapshot()
+			_append_undo(current_snap)
+			SaveAndLoad.restore_memory_snapshot(data)
+		elif data.has("tree"):
 			redo_tree(data)
 		elif data.has("sprite_container"):
 			redo_sprite_container(data)
@@ -50,33 +88,55 @@ static func redo():
 
 static func undo_action_object(data):
 	for dt in data:
-		if dt.node == null or !is_instance_valid(dt.node): continue
-		if dt.node.get_value(dt.action) == null: continue
-		if  dt.node.states.is_empty() : continue
-		if  dt.node.states.size() >  dt.state:
-			if Global.current_state ==  dt.state:
-				dt.node.sprite_data[ dt.action] = dt.value
-				dt.node.save_state( dt.state)
-				dt.node.get_state(dt.state)
+		var target_node = resolve_sprite_node(dt.get("node"), dt.get("sprite_id"))
+		if target_node == null:
+			continue
+		if dt.has("sprite_id") == false and "sprite_id" in target_node:
+			dt["sprite_id"] = target_node.sprite_id
+		if dt.action == "layer_color":
+			target_node.layer_color = dt.value
+			Global.remake_layers.emit()
+			continue
+		if target_node.get_value(dt.action) == null: continue
+		if target_node.states.is_empty() : continue
+		if target_node.states.size() > dt.state:
+			if Global.current_state == dt.state:
+				target_node.sprite_data[dt.action] = dt.value
+				target_node.save_state(dt.state)
+				target_node.get_state(dt.state)
 				Global.reinfo.emit()
 			else:
-				dt.node.states[dt.state][dt.action] = dt.value
-	redo_data.append(data) 
+				target_node.states[dt.state][dt.action] = dt.value
+	Global.update_pos_spins.emit()
+	Global.update_offset_spins.emit()
+	Global.update_layer_visib.emit()
+	_append_redo(data)
 
 static func redo_action_object(data):
 	for dt in data:
-		if dt.node == null or !is_instance_valid(dt.node): continue
-		if dt.node.get_value(dt.action) == null: continue
-		if  dt.node.states.is_empty() : continue
-		if  dt.node.states.size() >  dt.state:
-			if Global.current_state ==  dt.state:
-				dt.node.sprite_data[ dt.action] = dt.new_val
-				dt.node.save_state( dt.state)
-				dt.node.get_state(dt.state)
+		var target_node = resolve_sprite_node(dt.get("node"), dt.get("sprite_id"))
+		if target_node == null:
+			continue
+		if dt.has("sprite_id") == false and "sprite_id" in target_node:
+			dt["sprite_id"] = target_node.sprite_id
+		if dt.action == "layer_color":
+			target_node.layer_color = dt.new_val
+			Global.remake_layers.emit()
+			continue
+		if target_node.get_value(dt.action) == null: continue
+		if target_node.states.is_empty() : continue
+		if target_node.states.size() > dt.state:
+			if Global.current_state == dt.state:
+				target_node.sprite_data[dt.action] = dt.new_val
+				target_node.save_state(dt.state)
+				target_node.get_state(dt.state)
 				Global.reinfo.emit()
 			else:
-				dt.node.states[dt.state][dt.action] = dt.new_val
-	undo_data.append(data) 
+				target_node.states[dt.state][dt.action] = dt.new_val
+	Global.update_pos_spins.emit()
+	Global.update_offset_spins.emit()
+	Global.update_layer_visib.emit()
+	_append_undo(data)
 
 static func undo_tree(data):
 	var item = data.item
@@ -187,6 +247,7 @@ static func undo_sprite_container(data):
 				if !Global.settings_dict.states.is_empty():
 					if Global.settings_dict.states.size() > data.state:
 						Global.settings_dict.states[data.state].current_mo_anim =  data.value
+	_append_redo(data)
 
 static func redo_sprite_container(data):
 	match data.action:
@@ -248,6 +309,7 @@ static func redo_sprite_container(data):
 				if !Global.settings_dict.states.is_empty():
 					if Global.settings_dict.states.size() > data.state:
 						Global.settings_dict.states[data.state].current_mo_anim =  data.new_val
+	_append_undo(data)
 
 static func undo_mesh_layer(data):
 	for lyr in data:
@@ -277,6 +339,7 @@ static func undo_mesh_layer(data):
 				lyr.layer.target_strength = lyr.value
 			
 	Global.reinfo.emit()
+	_append_redo(data)
 
 static func redo_mesh_layer(data):
 	for lyr in data:
@@ -306,6 +369,7 @@ static func redo_mesh_layer(data):
 				lyr.layer.target_strength = lyr.new_val
 			
 	Global.reinfo.emit()
+	_append_undo(data)
 
 static func undo_light(data):
 	match data.action:
@@ -363,6 +427,7 @@ static func undo_light(data):
 				if !Global.settings_dict.light_states.is_empty():
 					if Global.settings_dict.light_states.size() > data.state:
 						Global.settings_dict.light_states[data.state].blend =  data.value
+	_append_redo(data)
 
 static func redo_light(data):
 	match data.action:
@@ -420,3 +485,4 @@ static func redo_light(data):
 				if !Global.settings_dict.light_states.is_empty():
 					if Global.settings_dict.light_states.size() > data.state:
 						Global.settings_dict.light_states[data.state].blend =  data.new_val
+	_append_undo(data)

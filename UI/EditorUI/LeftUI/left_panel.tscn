@@ -7,7 +7,7 @@
 [ext_resource type="PackedScene" uid="uid://bdb2jod38fulx" path="res://UI/FileManager/file_manager.tscn" id="5_r4ymd"]
 
 [node name="LeftPanel" type="Panel" unique_id=1488295545]
-custom_minimum_size = Vector2(270, 600)
+custom_minimum_size = Vector2(190, 200)
 anchors_preset = 9
 anchor_bottom = 1.0
 grow_vertical = 2

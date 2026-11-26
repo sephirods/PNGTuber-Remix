@@ -136,6 +136,7 @@ func poll() -> void:
 
 		if p.get_ready_state() != WebSocketPeer.STATE_OPEN:
 			client_disconnected.emit(id)
+			Global.mcp_activity.emit("peer_change")
 			to_remove.append(id)
 			continue
 
@@ -155,6 +156,7 @@ func _connect_pending(p: PendingPeer) -> bool:
 			var id := randi_range(2, 1 << 30)
 			peers[id] = p.ws
 			client_connected.emit(id)
+			Global.mcp_activity.emit("peer_change")
 			return true  # Success.
 		elif state != WebSocketPeer.STATE_CONNECTING:
 			return true  # Failure.
@@ -495,6 +497,99 @@ func bounce_sprite_by_identifier(identifier: String, height: float, duration: fl
 		return true
 	return false
 
+func _resolve_label_for_mcp(identifier: String) -> String:
+	var trimmed := identifier.strip_edges()
+	if trimmed.is_empty():
+		return ""
+	var spr = find_sprite_by_identifier(trimmed)
+	if spr != null and is_instance_valid(spr):
+		return str(spr.sprite_name)
+	return trimmed
+
+
+func _truncate_mcp_label(txt: String, max_len: int = 34) -> String:
+	if txt.length() <= max_len:
+		return txt
+	return txt.substr(0, max_len - 3) + "..."
+
+
+func _describe_mcp_event(evt_name: String, json_data: Dictionary) -> String:
+	var raw_ident := str(json_data.get(
+		"sprite_name",
+		json_data.get(
+			"sprite_id",
+			json_data.get("id", json_data.get("group_name", json_data.get("group_id", "")))
+		)
+	))
+	var target := _resolve_label_for_mcp(raw_ident)
+	var text := evt_name
+	match evt_name:
+		"ping":
+			text = "Handshake"
+		"list_sprites":
+			text = "Reading sprites"
+		"list_states":
+			text = "Reading states"
+		"list_groups":
+			text = "Reading groups"
+		"state":
+			var s_ident := str(json_data.get("state_name", json_data.get("state_id", "")))
+			text = "State → %s" % s_ident
+		"create_folder":
+			text = "New folder: %s" % str(json_data.get("sprite_name", "Folder"))
+		"import_sprite":
+			var imp_name := str(json_data.get("sprite_name", json_data.get("file_path", "").get_file()))
+			text = "Importing: %s" % imp_name
+		"replace_sprite_image":
+			text = "Replacing image: %s" % target
+		"reparent_sprite":
+			text = "Moving: %s" % target
+		"rename_sprite":
+			var new_n := str(json_data.get("new_name", "")).strip_edges()
+			text = "Renaming: %s → %s" % [target, new_n]
+		"delete_sprite":
+			text = "Deleting: %s" % target
+		"get_sprite_info":
+			text = "Inspecting: %s" % target
+		"set_sprite_properties":
+			text = "Editing: %s" % target
+		"hide_sprite", "hide_group":
+			text = "Hiding: %s" % target
+		"show_sprite", "show_group":
+			text = "Showing: %s" % target
+		"toggle_sprite", "toggle_group":
+			text = "Toggling: %s" % target
+		"move_sprite", "animate_sprite", "shake_sprite", "bounce_sprite":
+			text = "Animating: %s" % target
+		"add_state":
+			text = "Adding state: %s" % str(json_data.get("state_name", ""))
+		"rename_state":
+			text = "Renaming state: %s" % str(json_data.get("new_name", json_data.get("state_name", "")))
+		"delete_state":
+			text = "Deleting state: %s" % str(json_data.get("state_name", json_data.get("state_id", "")))
+		"set_state_hotkey":
+			text = "Hotkey: %s" % str(json_data.get("state_name", json_data.get("state_id", "")))
+		"get_model_settings":
+			text = "Reading settings"
+		"set_model_settings":
+			text = "Updating settings"
+		"set_ui_mode":
+			text = "Switching UI mode"
+		"simulate_input":
+			text = "Simulating input"
+		"capture_screenshot":
+			text = "Taking screenshot"
+		"save_model":
+			text = "Saving model"
+		"load_model":
+			text = "Loading model"
+		"new_project":
+			text = "New project"
+		_:
+			text = evt_name.replace("_", " ").capitalize()
+	return _truncate_mcp_label(text, 34)
+
+
 func _on_message(peer_id: int, message: String):
 	print("Received message from peer %d: %s" % [peer_id, message])
 	var json_data:Dictionary = {}
@@ -515,7 +610,12 @@ func _on_message(peer_id: int, message: String):
 	
 	print(json_data)
 	if json_data.has("event"):
-			match json_data["event"]:
+			var evt_name := str(json_data["event"])
+			Global.mcp_activity.emit(_describe_mcp_event(evt_name, json_data))
+			if Global.mcp_paused and evt_name != "ping":
+				send(peer_id, JSON.stringify({"event": evt_name, "result": "failed", "error": "MCP paused by user"}))
+				return
+			match evt_name:
 				"ping":
 					#print("Received ping from peer %d" % peer_id)
 					send(peer_id, JSON.stringify({"event": "pong"}))
@@ -777,21 +877,27 @@ func _on_message(peer_id: int, message: String):
 					send(peer_id, JSON.stringify(res))
 				"import_sprite":
 					var res = await _handle_import_sprite(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"create_folder":
 					var res = await _handle_create_folder(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"replace_sprite_image":
 					var res = _handle_replace_sprite_image(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"reparent_sprite":
 					var res = await _handle_reparent_sprite(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"rename_sprite":
 					var res = _handle_rename_sprite(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"delete_sprite":
 					var res = _handle_delete_sprite(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"get_sprite_info":
 					var res = _handle_get_sprite_info(json_data)
@@ -801,21 +907,26 @@ func _on_message(peer_id: int, message: String):
 					send(peer_id, JSON.stringify(res))
 				"add_state":
 					var res = _handle_add_state(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"rename_state":
 					var res = _handle_rename_state(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"delete_state":
 					var res = _handle_delete_state(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"set_state_hotkey":
 					var res = _handle_set_state_hotkey(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"get_model_settings":
 					var res = _handle_get_model_settings()
 					send(peer_id, JSON.stringify(res))
 				"set_model_settings":
 					var res = _handle_set_model_settings(json_data)
+					if res.get("result") == "success": Global.mark_dirty()
 					send(peer_id, JSON.stringify(res))
 				"set_ui_mode":
 					var res = _handle_set_ui_mode(json_data)
@@ -986,6 +1097,8 @@ func _load_image_data_from_file(file_path: String, spawn, do_trim: bool, do_offs
 			ImageTextureLoaderManager.trim = prev_trim
 			ImageTextureLoaderManager.should_offset = prev_offset
 			image_data.image_data = FileAccess.get_file_as_bytes(file_path)
+			if not do_trim:
+				image_data.cached_png_bytes = image_data.image_data
 			image_data.image_name = file_path.get_file().get_basename()
 	Global.image_manager_data.append(image_data)
 	Global.remake_image_manager.emit()
@@ -1084,6 +1197,7 @@ func _handle_import_sprite(json_data: Dictionary) -> Dictionary:
 	if sprite_type != "Sprite2D" and sprite_type != "WiggleApp":
 		return {"event": "import_sprite", "result": "failed", "error": "unsupported sprite_type: " + sprite_type}
 
+	UndoRedoManager.push_scene_snapshot()
 	var sprte_obj
 	if sprite_type == "WiggleApp":
 		sprte_obj = ImageTextureLoaderManager.appendage_scene.instantiate()
@@ -1173,6 +1287,7 @@ func _handle_import_sprite(json_data: Dictionary) -> Dictionary:
 	}
 
 func _handle_create_folder(json_data: Dictionary) -> Dictionary:
+	UndoRedoManager.push_scene_snapshot()
 	var sprte_obj = ImageTextureLoaderManager.sprite_scene.instantiate()
 	Global.sprite_container.add_child(sprte_obj)
 	var canv := CanvasTexture.new()
@@ -1238,6 +1353,7 @@ func _handle_replace_sprite_image(json_data: Dictionary) -> Dictionary:
 
 	var do_trim := bool(json_data.get("trim", false))
 	var do_offset := bool(json_data.get("offset_on_trim", true))
+	UndoRedoManager.push_scene_snapshot()
 	var image_data := _load_image_data_from_file(file_path, sprite, do_trim, do_offset)
 	if image_data == null:
 		return {"event": "replace_sprite_image", "result": "failed", "identifier": identifier, "error": "failed to load image"}
@@ -1265,6 +1381,7 @@ func _handle_reparent_sprite(json_data: Dictionary) -> Dictionary:
 		return {"event": "reparent_sprite", "result": "failed", "identifier": identifier, "error": "sprite not found"}
 	var parent_ident := str(json_data.get("parent", json_data.get("parent_name", json_data.get("parent_id", ""))))
 	var keep_global := bool(json_data.get("keep_global_position", false))
+	UndoRedoManager.push_scene_snapshot()
 	var res := _apply_parenting(sprite, parent_ident, keep_global)
 	if not res.get("ok", false):
 		return {"event": "reparent_sprite", "result": "failed", "identifier": identifier, "error": res.get("error", "failed")}
@@ -1280,6 +1397,7 @@ func _handle_rename_sprite(json_data: Dictionary) -> Dictionary:
 		return {"event": "rename_sprite", "result": "failed", "identifier": identifier, "error": "sprite not found"}
 	if new_name.is_empty():
 		return {"event": "rename_sprite", "result": "failed", "identifier": identifier, "error": "new_name is required"}
+	UndoRedoManager.push_scene_snapshot()
 	sprite.sprite_name = new_name
 	Global.remake_layers.emit()
 	Global.reinfo.emit()
@@ -1290,6 +1408,7 @@ func _handle_delete_sprite(json_data: Dictionary) -> Dictionary:
 	var sprite = find_sprite_by_identifier(identifier)
 	if sprite == null:
 		return {"event": "delete_sprite", "result": "failed", "identifier": identifier, "error": "sprite not found"}
+	UndoRedoManager.push_scene_snapshot()
 	var delete_children := bool(json_data.get("delete_children", true))
 	var to_delete: Array = []
 	if delete_children:
@@ -1419,6 +1538,7 @@ func _handle_set_sprite_properties(json_data: Dictionary) -> Dictionary:
 
 	const NODE_LEVEL_KEYS := ["is_asset", "should_disappear", "show_only", "hold_to_show", "was_active_before", "layer_color", "hotkey", "hide_keys"]
 
+	var undo_entries: Array = []
 	for st_idx in target_indices:
 		var state_dict: Dictionary = sprite.states[st_idx]
 		if state_dict.is_empty():
@@ -1432,8 +1552,24 @@ func _handle_set_sprite_properties(json_data: Dictionary) -> Dictionary:
 			var key_str := str(k)
 			if key_str in NODE_LEVEL_KEYS:
 				continue
-			state_dict[key_str] = _coerce_sprite_prop(key_str, props[k], sprite)
+			var prev_val = state_dict.get(key_str, sprite.cached_defaults.get(key_str))
+			var coerced_val = _coerce_sprite_prop(key_str, props[k], sprite)
+			if prev_val != null and prev_val != coerced_val:
+				undo_entries.append({
+					"node": sprite,
+					"sprite_id": sprite.sprite_id,
+					"action": key_str,
+					"value": prev_val,
+					"new_val": coerced_val,
+					"state": st_idx,
+				})
+			state_dict[key_str] = coerced_val
 		sprite.states[st_idx] = state_dict
+
+	if not undo_entries.is_empty():
+		UndoRedoManager.push_data(undo_entries)
+	else:
+		Global.mark_dirty()
 
 	if all_states or target_state == Global.current_state:
 		sprite.get_state(Global.current_state)

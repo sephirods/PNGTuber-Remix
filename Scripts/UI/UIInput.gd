@@ -52,7 +52,6 @@ func held_sprite_is_null() -> void:
 
 
 func held_sprite_is_true() -> void:
-	Global.top_ui.get_node("%DeselectButton").show()
 	%Name.editable = true
 	%AdvancedLipSync.disabled = true
 

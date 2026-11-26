@@ -66,9 +66,7 @@ func move_stuff(item: TreeItem, other_item: TreeItem, at_position: Vector2) -> v
 	Global.reinfo.emit()
 
 func move_sprite_reparent(obj, obj_2, item, other_item, drop) -> void:
-	var old_parent = item.get_parent()
-	var old_index = item.get_index()
-	var undo_data = {}
+	UndoRedoManager.push_scene_snapshot()
 	
 	if drop == 0:
 		obj_2.get_parent().remove_child(obj_2)
@@ -100,14 +98,9 @@ func move_sprite_reparent(obj, obj_2, item, other_item, drop) -> void:
 			
 		item.move_before(other_item)
 		obj_2.get_parent().move_child(obj_2, obj.get_index())
-			
-	undo_data = add_to_undo_history(item, old_parent, old_index)
-	UndoRedoManager.push_data(undo_data)
 
 func move_sprite_to_container(obj_2, item, other_item, drop) -> void:
-	var old_parent = item.get_parent()
-	var old_index = item.get_index()
-	var undo_data = {}
+	UndoRedoManager.push_scene_snapshot()
 	
 	if drop == 0:
 		obj_2.get_parent().remove_child(obj_2)
@@ -135,8 +128,6 @@ func move_sprite_to_container(obj_2, item, other_item, drop) -> void:
 			other_item.get_parent().add_child(item)
 			
 		item.move_before(other_item)
-	undo_data = add_to_undo_history(item, old_parent, old_index)
-	UndoRedoManager.push_data(undo_data)
 
 func valid_items(item: Variant, other: Variant) -> bool:
 	return item != null and is_instance_valid(item) and other != null and is_instance_valid(other) and other is TreeItem
@@ -158,8 +149,11 @@ func add_to_undo_history(item, old_parent, old_index) -> Dictionary:
 		new_index = item.get_index()
 	}
 
+@onready var layers_scripts_ref: Node = get_node_or_null("%LayersScripts")
+
 func recolor_layer() -> void:
-	%LayersScripts.correct_recolor()
+	if layers_scripts_ref != null and is_instance_valid(layers_scripts_ref):
+		layers_scripts_ref.correct_recolor()
 
 func get_all_layeritems(layeritem: TreeItem, recursive: bool) -> Array:
 	var children: Array = []

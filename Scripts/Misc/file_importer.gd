@@ -46,6 +46,7 @@ func check_type(path, image_data, spawn):
 	Global.add_new_image.emit(image_data)
 
 func add_normal(path):
+	UndoRedoManager.push_scene_snapshot()
 	var image_data :ImageData = ImageData.new()
 	if path.get_extension() == "gif":
 		ImageTextureLoaderManager.import_gif(path , image_data)
@@ -85,6 +86,7 @@ func add_normal(path):
 	Global.get_sprite_states(Global.current_state)
 
 func replace_texture(path : String):
+	UndoRedoManager.push_scene_snapshot()
 	var image_data :ImageData = ImageData.new()
 	if path.get_extension().to_lower() == "gif":
 		ImageTextureLoaderManager.import_gif(path, image_data)

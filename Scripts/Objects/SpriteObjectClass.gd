@@ -301,7 +301,34 @@ var old_global: Vector2 = Vector2(-999999999999,-9999999999)
 
 var selected : bool = false
 
-var drag_offsets = {} 
+var drag_offsets = {}
+var drag_start_positions: Dictionary = {}
+
+func record_drag_start() -> void:
+	drag_start_positions.clear()
+	for s in Global.held_sprites:
+		if s != null and is_instance_valid(s):
+			drag_start_positions[s] = s.position
+
+func commit_drag_undo() -> void:
+	if drag_start_positions.is_empty():
+		return
+	var d := []
+	for s in drag_start_positions.keys():
+		if s != null and is_instance_valid(s):
+			var old_pos: Vector2 = drag_start_positions[s]
+			if not s.position.is_equal_approx(old_pos):
+				d.append({
+					"node": s,
+					"sprite_id": s.sprite_id,
+					"action": "position",
+					"value": old_pos,
+					"new_val": s.position,
+					"state": Global.current_state
+				})
+	drag_start_positions.clear()
+	if not d.is_empty():
+		UndoRedoManager.push_data(d)
 
 var target_ik : SpriteObject = null
 

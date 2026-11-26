@@ -6,12 +6,14 @@ signal file_error
 var top_bar = null
 var ui_theme
 var save_timer : Timer = Timer.new()
-var current_theme : Theme = preload("res://Themes/PurpleTheme/GUITheme.tres")
+var current_theme : Theme = preload("res://Themes/ObsidianGlassTheme/ObsidianGlass.tres")
 const SAVED_LAYOUT_PATH := "user://layout.tres"
 
 @warning_ignore("integer_division")
 @onready var theme_settings : Dictionary = {
 	theme_id = 0,
+	cursor_style = 0,
+	studio_glass_v2_migrated = true,
 	auto_load = false,
 	path = "",
 	save_on_exit = false,
@@ -23,8 +25,8 @@ const SAVED_LAYOUT_PATH := "user://layout.tres"
 	mode = 0,
 	borders = true,
 	
-	right = 2500,
-	left = -2000,
+	right = -120,
+	left = 40,
 	properties = 0,
 	layers = -100,
 	file_manager = 0,
@@ -61,24 +63,32 @@ const SAVED_LAYOUT_PATH := "user://layout.tres"
 	phys_jitter = 0.5,
 	dev_mode = false,
 	use_glob_input = false,
+	recent_projects = [],
+	autosave_enabled = true,
+	autosave_interval_sec = 120,
+	autosave_max_keep = 10,
 }
 var save_location = ""
 var autosave_location = ""
 var websocket_api = ""
+var session_lock_path = ""
+var unclean_recovery_info: Dictionary = {}
+var _autosave_dirty_since_last: bool = false
 
 func _enter_tree() -> void:
 	save_location = path_helper(get_writable_base_dir(), "/Preferences.pRDat")
 	autosave_location = path_helper(get_writable_base_dir(), "/autosaves")
 	websocket_api = path_helper(get_writable_base_dir(), "/WebsocketDocumentation.txt")
+	session_lock_path = autosave_location.path_join("session.lock")
 
 func save_before_closing():
 	if theme_settings.save_on_exit:
 		if FileAccess.file_exists(Global.save_path):
-			SaveAndLoad.save_file(Global.save_path)
+			await SaveAndLoad.save_model(Global.save_path, false)
 		else:
-			DirAccess.make_dir_absolute(autosave_location)
-			SaveAndLoad.save_file(autosave_location + "/" + str(randi()))
+			await run_rolling_autosave(true)
 		window_size_changed()
+	write_session_lock(false, "")
 	save()
 	get_tree().quit()
 
@@ -91,28 +101,161 @@ func save() -> void:
 	save_file.store_var(theme_settings.duplicate(true))
 	save_file.close()
 
-func auto_save():
-	if FileAccess.file_exists(Global.save_path):
-		SaveAndLoad.save_file(Global.save_path)
-	else:
-		DirAccess.make_dir_absolute(autosave_location)
-		SaveAndLoad.save_file(autosave_location + "/" + str(randi()))
-	window_size_changed()
+func note_project_modified() -> void:
+	_autosave_dirty_since_last = true
+
+func mark_saved_clean(_path: String) -> void:
+	_autosave_dirty_since_last = false
+	write_session_lock(true, "")
+
+func is_autosave_path(path: String) -> bool:
+	if path.is_empty():
+		return false
+	var norm_p := path.replace("\\", "/")
+	var norm_dir := autosave_location.replace("\\", "/").rstrip("/")
+	return norm_p.begins_with(norm_dir + "/") or norm_p == norm_dir
+
+func add_recent_project(path: String) -> void:
+	if path.is_empty() or path.begins_with("res://") or is_autosave_path(path):
+		return
+	if not FileAccess.file_exists(path):
+		return
+	var norm := path.replace("\\", "/")
+	var recents: Array = []
+	for item in theme_settings.get("recent_projects", []):
+		var s := str(item).replace("\\", "/")
+		if s != norm and not s.is_empty():
+			recents.append(s)
+	recents.insert(0, norm)
+	if recents.size() > 10:
+		recents.resize(10)
+	theme_settings["recent_projects"] = recents
 	save()
-	if Global.settings_dict.auto_save:
-		save_timer.start()
+
+func get_recent_projects() -> Array:
+	var valid: Array = []
+	for item in theme_settings.get("recent_projects", []):
+		var p := str(item)
+		if FileAccess.file_exists(p):
+			valid.append(p)
+	if valid.size() != theme_settings.get("recent_projects", []).size():
+		theme_settings["recent_projects"] = valid
+		save()
+	return valid
+
+func clear_recent_projects() -> void:
+	theme_settings["recent_projects"] = []
+	save()
+
+func write_session_lock(active: bool, last_autosave: String) -> void:
+	if not DirAccess.dir_exists_absolute(autosave_location):
+		DirAccess.make_dir_recursive_absolute(autosave_location)
+	var data := {
+		"active": active,
+		"last_autosave": last_autosave,
+		"save_path": Global.save_path,
+		"timestamp": Time.get_datetime_string_from_system(false, true),
+	}
+	var f := FileAccess.open(session_lock_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+func _check_previous_session_lock() -> void:
+	unclean_recovery_info.clear()
+	if not FileAccess.file_exists(session_lock_path):
+		return
+	var f := FileAccess.open(session_lock_path, FileAccess.READ)
+	if f == null:
+		return
+	var txt := f.get_as_text()
+	f.close()
+	var j := JSON.new()
+	if j.parse(txt) == OK and typeof(j.data) == TYPE_DICTIONARY:
+		var d: Dictionary = j.data
+		var last_auto := str(d.get("last_autosave", ""))
+		if bool(d.get("active", false)) and not last_auto.is_empty() and FileAccess.file_exists(last_auto):
+			unclean_recovery_info = d
+
+func _sanitize_filename(raw: String) -> String:
+	var cleaned := raw
+	for ch in ["\\", "/", ":", "*", "?", "\"", "<", ">", "|", " "]:
+		cleaned = cleaned.replace(ch, "_")
+	return "Unsaved" if cleaned.is_empty() else cleaned
+
+func run_rolling_autosave(force: bool = false) -> String:
+	if not force:
+		if not bool(theme_settings.get("autosave_enabled", true)):
+			return ""
+		if not Global.is_dirty or not _autosave_dirty_since_last:
+			return ""
+	if get_tree().get_nodes_in_group("Sprites").is_empty():
+		return ""
+	if not DirAccess.dir_exists_absolute(autosave_location):
+		DirAccess.make_dir_recursive_absolute(autosave_location)
+	var base := _sanitize_filename(Global.save_path.get_file().get_basename()) if not Global.save_path.is_empty() else "Unsaved"
+	var dt := Time.get_datetime_dict_from_system()
+	var stamp := "%04d-%02d-%02d_%02d-%02d-%02d" % [dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second]
+	var snap_path := autosave_location.path_join("%s_%s.pngRemix" % [base, stamp])
+	await SaveAndLoad.save_model(snap_path, true)
+	if FileAccess.file_exists(snap_path):
+		_autosave_dirty_since_last = false
+		write_session_lock(true, snap_path)
+		_prune_autosaves()
+		return snap_path
+	return ""
+
+func _prune_autosaves() -> void:
+	var items := get_autosave_list()
+	var max_keep := int(theme_settings.get("autosave_max_keep", 10))
+	for i in range(max_keep, items.size()):
+		DirAccess.remove_absolute(items[i]["path"])
+
+func get_autosave_list() -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	if not DirAccess.dir_exists_absolute(autosave_location):
+		return list
+	var dir := DirAccess.open(autosave_location)
+	if dir == null:
+		return list
+	dir.list_dir_begin()
+	var fname := dir.get_next()
+	while not fname.is_empty():
+		if not dir.current_is_dir() and fname.ends_with(".pngRemix"):
+			var full_p := autosave_location.path_join(fname)
+			var mtime := FileAccess.get_modified_time(full_p)
+			var dt := Time.get_datetime_dict_from_unix_time(mtime)
+			var time_str := "%04d-%02d-%02d %02d:%02d" % [dt.year, dt.month, dt.day, dt.hour, dt.minute]
+			list.append({"path": full_p, "name": fname, "mtime": mtime, "time_str": time_str})
+		fname = dir.get_next()
+	dir.list_dir_end()
+	list.sort_custom(func(a, b): return a["mtime"] > b["mtime"])
+	return list
+
+func auto_save():
+	await run_rolling_autosave(false)
 
 func setup_auto_save():
-	save_timer.wait_time = Global.settings_dict.auto_save_timer * 60
-	if Global.settings_dict.auto_save:
-		save_timer.start()
+	var interval_sec := float(theme_settings.get("autosave_interval_sec", 120))
+	if interval_sec < 60.0:
+		interval_sec = 60.0
+	save_timer.wait_time = interval_sec
+	save_timer.one_shot = false
+	if bool(theme_settings.get("autosave_enabled", true)):
+		save_timer.start(interval_sec)
 	else:
 		save_timer.stop()
 
 func _ready():
+	if not DirAccess.dir_exists_absolute(autosave_location):
+		DirAccess.make_dir_recursive_absolute(autosave_location)
+	_check_previous_session_lock()
+	write_session_lock(true, "")
 	save_timer.timeout.connect(auto_save)
-	save_timer.one_shot = true
+	save_timer.one_shot = false
+	save_timer.wait_time = float(theme_settings.get("autosave_interval_sec", 120))
 	add_child(save_timer)
+	save_timer.start()
 	await  get_tree().create_timer(0.1).timeout
 	if get_tree().get_root().has_node("Main/%TopUI"):
 		top_bar = get_tree().get_root().get_node("Main/%TopUI")
@@ -128,7 +271,11 @@ func _ready():
 		var info = load_file.get_var()
 		if info is Dictionary:
 			theme_settings.merge(info, true)
-			theme_settings.theme_id = info.theme_id
+			if not bool(info.get("studio_glass_v2_migrated", false)):
+				theme_settings.theme_id = 0
+				theme_settings["cursor_style"] = 0
+				theme_settings["studio_glass_v2_migrated"] = true
+				save()
 			loaded_UI(theme_settings.theme_id)
 			
 			if theme_settings.screen_window == 0:
@@ -147,6 +294,7 @@ func _ready():
 			
 			update_tracking_backend()
 		load_file.close()
+		setup_auto_save()
 		
 	else:
 		var create_file = FileAccess.open(save_location, FileAccess.WRITE)
@@ -269,26 +417,39 @@ func loaded_UI(id):
 func _on_ui_theme_button_item_selected(index):
 	match index:
 		0:
-			current_theme = preload("res://Themes/PurpleTheme/GUITheme.tres")
+			current_theme = preload("res://Themes/ObsidianGlassTheme/ObsidianGlass.tres")
 		1:
-			current_theme = preload("res://Themes/BlueTheme/BlueTheme.tres")
+			current_theme = preload("res://Themes/PureBlackGlassTheme/PureBlackGlass.tres")
 		2:
-			current_theme = preload("res://Themes/OrangeTheme/OrangeTheme.tres")
+			current_theme = preload("res://Themes/PureWhiteGlassTheme/PureWhiteGlass.tres")
 		3:
-			current_theme = preload("res://Themes/WhiteTheme/WhiteTheme.tres")
+			current_theme = preload("res://Themes/FrostAeroGlassTheme/FrostAeroGlass.tres")
 		4:
-			current_theme = preload("res://Themes/DarkTheme/DarkTheme.tres")
+			current_theme = preload("res://Themes/AmethystGlassTheme/AmethystGlass.tres")
 		5:
-			current_theme = preload("res://Themes/GreenTheme/Green_theme.tres")
+			current_theme = preload("res://Themes/PurpleTheme/GUITheme.tres")
 		6:
-			current_theme = preload("res://Themes/FunkyTheme/Funkytheme.tres")
+			current_theme = preload("res://Themes/BlueTheme/BlueTheme.tres")
 		7:
-			current_theme = preload("res://Themes/FrutigerAeroTheme/FrutigerAero.tres")
+			current_theme = preload("res://Themes/OrangeTheme/OrangeTheme.tres")
 		8:
+			current_theme = preload("res://Themes/WhiteTheme/WhiteTheme.tres")
+		9:
+			current_theme = preload("res://Themes/DarkTheme/DarkTheme.tres")
+		10:
+			current_theme = preload("res://Themes/GreenTheme/Green_theme.tres")
+		11:
+			current_theme = preload("res://Themes/FunkyTheme/Funkytheme.tres")
+		12:
+			current_theme = preload("res://Themes/FrutigerAeroTheme/FrutigerAero.tres")
+		13:
 			current_theme = null
+		_:
+			current_theme = preload("res://Themes/ObsidianGlassTheme/ObsidianGlass.tres")
 	
 	Settings.theme_settings.theme_id = index
 	Global.theme_update.emit(current_theme)
+	theme_changed.emit(index)
 	save()
 
 func _on_auto_load_check_toggled(toggled_on):
@@ -329,7 +490,21 @@ func set_always_on_top(toggle):
 	save()
 
 func get_custom_cursor() -> Image:
-	var cursor := (preload("res://Misc/TestAssets/PicklesCursor.png") as Texture2D).get_image()
+	var style := int(theme_settings.get("cursor_style", 0))
+	var cursor: Image
+	match style:
+		0:
+			cursor = (preload("res://Misc/TestAssets/CursorObsidianGlass.png") as Texture2D).get_image()
+		1:
+			cursor = (preload("res://Misc/TestAssets/CursorPureBlackGlass.png") as Texture2D).get_image()
+		2:
+			cursor = (preload("res://Misc/TestAssets/CursorPureWhiteGlass.png") as Texture2D).get_image()
+		3:
+			cursor = (preload("res://Misc/TestAssets/CursorFrostAero.png") as Texture2D).get_image()
+		4:
+			cursor = (preload("res://Misc/TestAssets/CursorAmethystGlass.png") as Texture2D).get_image()
+		_:
+			cursor = (preload("res://Misc/TestAssets/PicklesCursor.png") as Texture2D).get_image()
 	if theme_settings.custom_cursor_path.is_empty(): return cursor
 	if !FileAccess.file_exists(theme_settings.custom_cursor_path): return cursor
 	var loaded := Image.load_from_file(theme_settings.custom_cursor_path)

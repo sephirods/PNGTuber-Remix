@@ -5,8 +5,22 @@ var change_setting : bool = false
 var counter : int = 0
 
 func _ready() -> void:
+	var win := get_parent()
+	if win != null:
+		win.theme = Settings.current_theme
+		var bg_panel := Panel.new()
+		bg_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		win.add_child(bg_panel)
+		win.move_child(bg_panel, 0)
+	Global.theme_update.connect(func(new_theme):
+		if get_parent() != null and is_instance_valid(get_parent()):
+			get_parent().theme = new_theme
+	)
+	_populate_themes()
+	_setup_cursor_style_selector()
 	%UIThemeButton.item_selected.connect(Settings._on_ui_theme_button_item_selected)
-	%UIThemeButton.select(Settings.theme_settings.theme_id)
+	%UIThemeButton.select(clampi(int(Settings.theme_settings.theme_id), 0, 13))
 	%MicroPhoneMenu.get_popup().connect("id_pressed",choosing_device)
 	_populate_languages()
 	LanguageManager.language_changed.connect(_on_language_changed)
@@ -29,6 +43,55 @@ func _ready() -> void:
 			Global.settings_dict.monitor = Monitor.ALL_SCREENS
 			%SelectedScreen.select(0)
 	check_data()
+
+func _populate_themes() -> void:
+	%UIThemeButton.clear()
+	var theme_labels := [
+		"Obsidian Glass (Default)",
+		"Pure Black Glass",
+		"Pure White Glass",
+		"Frost Aero Glass",
+		"Amethyst Glass",
+		"Purple (Classic)",
+		"Blue (Classic)",
+		"Orange (Classic)",
+		"White (Classic)",
+		"Dark (Classic)",
+		"Green (Classic)",
+		"Funky (Classic)",
+		"Frutiger Aero",
+		"None",
+	]
+	for i in range(theme_labels.size()):
+		%UIThemeButton.add_item(theme_labels[i], i)
+
+func _setup_cursor_style_selector() -> void:
+	var grid: GridContainer = get_parent().get_node_or_null("SettingVbox/SettingsTab/Remix/VBox/Grid") as GridContainer
+	if grid == null:
+		return
+	var lbl := Label.new()
+	lbl.text = "Cursor Style"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var opt := OptionButton.new()
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.focus_mode = Control.FOCUS_NONE
+	opt.add_item("Obsidian Glass (Default)", 0)
+	opt.add_item("Pure Black Glass", 1)
+	opt.add_item("Pure White Glass", 2)
+	opt.add_item("Frost Aero Glass", 3)
+	opt.add_item("Amethyst Glass", 4)
+	opt.add_item("Classic Pickles", 5)
+	opt.select(clampi(int(Settings.theme_settings.get("cursor_style", 0)), 0, 5))
+	opt.item_selected.connect(func(idx: int):
+		Settings.theme_settings["cursor_style"] = idx
+		Settings.theme_settings.custom_cursor_path = ""
+		Settings.change_cursor()
+		Settings.save()
+	)
+	grid.add_child(lbl)
+	grid.add_child(opt)
+	grid.move_child(lbl, 0)
+	grid.move_child(opt, 1)
 
 func _populate_languages() -> void:
 	%LanguageOptions.clear()
@@ -55,7 +118,8 @@ func check_data():
 	change_setting = false
 	%AutoLoadCheck.button_pressed = Settings.theme_settings.auto_load
 	%SaveOnExitCheck.button_pressed = Settings.theme_settings.save_on_exit
-	%AutoSaveCheck.button_pressed = Global.settings_dict.auto_save
+	%AutoSaveCheck.button_pressed = bool(Settings.theme_settings.get("autosave_enabled", true))
+	%AutoSaveSpin.value = clampf(float(Settings.theme_settings.get("autosave_interval_sec", 120)) / 60.0, 1.0, 60.0)
 	%ImportTrim.button_pressed = Settings.theme_settings.enable_trimmer
 	%UIScalingSpinBox.value = Settings.theme_settings.ui_scaling
 	%CustomCursorEditor.button_pressed = Settings.theme_settings.custom_cursor_editor
@@ -124,8 +188,8 @@ func sliders_revalue(settings_dict):
 	%SensitivitySlider.value = settings_dict.sensitivity_limit
 	%AntiAlCheck.button_pressed = settings_dict.anti_alias
 #	$TopBarInput.origin_alias()
-	%AutoSaveCheck.button_pressed = settings_dict.auto_save
-	%AutoSaveSpin.value = settings_dict.auto_save_timer
+	%AutoSaveCheck.button_pressed = bool(Settings.theme_settings.get("autosave_enabled", true))
+	%AutoSaveSpin.value = clampf(float(Settings.theme_settings.get("autosave_interval_sec", 120)) / 60.0, 1.0, 60.0)
 	%DelaySlider.value = settings_dict.volume_delay
 	%DeltaTimeCheck.button_pressed = settings_dict.should_delta
 	#%MaxFPSlider.value = settings_dict.max_fps
@@ -160,7 +224,11 @@ func _on_delta_time_check_toggled(toggled_on: bool) -> void:
 	Global.settings_dict.should_delta = toggled_on
 
 func _on_auto_save_spin_value_changed(value):
+	if not change_setting:
+		return
+	Settings.theme_settings["autosave_interval_sec"] = int(maxf(value, 1.0) * 60.0)
 	Global.settings_dict.auto_save_timer = value
+	Settings.save()
 	Settings.setup_auto_save()
 
 func choosing_device(id):
@@ -194,7 +262,11 @@ func _on_input_check_button_toggled(toggled_on):
 	Global.settings_dict.checkinput = toggled_on
 
 func _on_auto_save_check_toggled(toggled_on):
+	if not change_setting:
+		return
+	Settings.theme_settings["autosave_enabled"] = toggled_on
 	Global.settings_dict.auto_save = toggled_on
+	Settings.save()
 	Settings.setup_auto_save()
 
 func _on_import_trim_toggled(toggled_on: bool) -> void:

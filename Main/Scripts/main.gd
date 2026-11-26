@@ -17,6 +17,7 @@ enum State {
 	}
 var current_state : State
 var can_scroll : bool = false
+var pending_parent_sprite: Node = null
 
 @onready var origin = %SpritesContainer
 var of := Vector2.ZERO
@@ -63,6 +64,7 @@ func file_dropped(files : PackedStringArray):
 	if sprite_paths.is_empty(): return
 	
 	if !sprite_paths.is_empty():
+		pending_parent_sprite = Global.get_selected_parent_sprite()
 		if Settings.theme_settings.enable_trimmer:
 			%ConfirmTrim.popup_centered()
 		else:
@@ -101,6 +103,7 @@ func save_as_file():
 	%FileDialog.show()
 
 func load_sprites():
+	pending_parent_sprite = Global.get_selected_parent_sprite()
 	%FileDialog.filters = ["*.png, *.apng, *.gif", "*.png", "*.svg", "*.apng"]
 	$FileDialog.file_mode = 1
 	current_state = State.LoadSprites
@@ -113,6 +116,7 @@ func import_psd():
 	%FileDialog.show()
 
 func load_append_sprites():
+	pending_parent_sprite = Global.get_selected_parent_sprite()
 	%FileDialog.filters = ["*.png, *.apng, *.gif", "*.png", "*.svg", "*.apng"]
 	$FileDialog.file_mode = 1
 	current_state = State.AddAppend
@@ -193,6 +197,8 @@ func _on_file_dialog_files_selected(paths):
 			import_objects()
 
 func import_objects():
+		if not sprite_paths.is_empty():
+			UndoRedoManager.push_scene_snapshot()
 		for path in sprite_paths:
 			var sprte_obj
 			if current_state == State.LoadSprites:
@@ -204,11 +210,14 @@ func import_objects():
 
 			sprte_obj.sprite_id = sprte_obj.get_instance_id()
 			sprte_obj.disappear_keys = str(sprte_obj.sprite_id) + "Disappear"
+			if pending_parent_sprite != null and is_instance_valid(pending_parent_sprite):
+				Global.attach_new_sprite_to_parent(sprte_obj, pending_parent_sprite)
 			
 			sprte_obj.states = []
 			var states = get_tree().get_nodes_in_group("StateButtons").size()
 			for i in states:
-				sprte_obj.states.append({})
+				sprte_obj.states.append(sprte_obj.sprite_data.duplicate(true))
+			sprte_obj.save_state(Global.current_state)
 				
 			if current_state == State.AddAppend:
 				sprte_obj.correct_sprite_size()
@@ -216,6 +225,8 @@ func import_objects():
 				Global.update_layers.emit(0, sprte_obj, "WiggleApp")
 			else:
 				Global.update_layers.emit(0, sprte_obj, "Sprite2D")
+		pending_parent_sprite = null
+		Global.mark_dirty()
 
 func _on_confirmation_dialog_confirmed():
 	Global.image_manager_data.clear()

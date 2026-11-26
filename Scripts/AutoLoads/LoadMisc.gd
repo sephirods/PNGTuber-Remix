@@ -262,10 +262,13 @@ func add_object_to_scene(image_data, add_as_appendage : bool = false, folder : b
 		spawn.correct_sprite_size()
 	Global.sprite_container.add_child(spawn)
 	if !force_offset && !folder:
-		Global.update_layers.emit(0, spawn, "Sprite")
-		ImageTrimmer.set_thumbnail(spawn.treeitem)
+		Global.attach_new_sprite_to_parent(spawn, Global.get_selected_parent_sprite())
 	var states = get_tree().get_nodes_in_group("StateButtons").size()
 	for i in states:
 		spawn.states.append(spawn.sprite_data.duplicate(true))
+	if !force_offset && !folder:
+		Global.update_layers.emit(0, spawn, "WiggleApp" if add_as_appendage else "Sprite2D")
+		ImageTrimmer.set_thumbnail(spawn.treeitem)
+		Global.mark_dirty()
 	 
 	return spawn

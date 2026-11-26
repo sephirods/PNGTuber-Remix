@@ -166,34 +166,35 @@ func apply_simulated_blink(closed: bool) -> void:
 func update_to_mode_change(mode : int):
 	match mode:
 		0:
+			var inactive_blink_alpha := 0.0 if Global.simulated_blink != "auto" else 0.2
 			%Modifier1.show()
 			if actor.get_value("should_blink"):
 				if actor.get_value("open_eyes"):
 					if !blinking:
 						%Modifier1.modulate.a = 1
 					elif blinking:
-						%Modifier1.modulate.a = 0.2
+						%Modifier1.modulate.a = inactive_blink_alpha
 
 				elif !actor.get_value("open_eyes"):
 					if blinking:
 						%Modifier1.modulate.a = 1
 					elif !blinking:
-						%Modifier1.modulate.a = 0.2
+						%Modifier1.modulate.a = inactive_blink_alpha
 
-			
+			var inactive_talk_alpha := 0.0 if Global.simulated_mouth != "auto" else 0.2
 			%Modifier.show()
 			if actor.get_value("should_talk"):
 				if actor.get_value("open_mouth"):
 					if currently_speaking:
 						%Modifier.modulate.a = 1
 					else:
-						%Modifier.modulate.a = 0.2
+						%Modifier.modulate.a = inactive_talk_alpha
 
 				elif !actor.get_value("open_mouth"):
 					if !currently_speaking:
 						%Modifier.modulate.a = 1
 					else:
-						%Modifier.modulate.a = 0.2
+						%Modifier.modulate.a = inactive_talk_alpha
 			else:
 				%Modifier.show()
 				%Modifier.modulate.a = 1
@@ -308,7 +309,7 @@ func speaking():
 				%Modifier.modulate.a = 1
 				reset_animations()
 			else:
-				%Modifier.modulate.a = 0.2
+				%Modifier.modulate.a = 0.0 if Global.simulated_mouth != "auto" else 0.2
 		else:
 			%Modifier.modulate.a = 1
 	currently_speaking = true
@@ -348,7 +349,7 @@ func not_speaking():
 		%Modifier.show()
 		if actor.get_value("should_talk"):
 			if actor.get_value("open_mouth"):
-				%Modifier.modulate.a = 0.2
+				%Modifier.modulate.a = 0.0 if Global.simulated_mouth != "auto" else 0.2
 			else:
 				reset_animations()
 				%Modifier.modulate.a = 1

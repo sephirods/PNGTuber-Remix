@@ -53,6 +53,7 @@ signal remake_image_manager
 signal show_model_warning
 
 signal dev_mode
+signal mcp_activity(event_name: String)
 
 # Remix version
 @onready var version: String = ProjectSettings.get_setting("application/config/version")
@@ -150,7 +151,13 @@ var over_normal_tex : bool = false
 var over_mesh_tex : bool = false
 var mesh_text_node : Node = null
 
-var save_path : String = ""
+var mcp_paused : bool = false
+var is_dirty : bool = false
+var _suppress_dirty : bool = true
+var save_path : String = "":
+	set(v):
+		save_path = v
+		update_window_title()
 var is_editor : bool = true:
 	set(x):
 		if x == is_editor:
@@ -174,8 +181,51 @@ func _ready():
 	get_window().min_size = Vector2(720,720)
 	add_child(blink_timer)
 	blinking()
-	get_window().title = "PNGTuber-Remix MCP V" + version
+	update_window_title()
 	current_state = 0
+	await get_tree().create_timer(0.3).timeout
+	_suppress_dirty = false
+
+func mark_dirty() -> void:
+	if _suppress_dirty:
+		return
+	Settings.note_project_modified()
+	if not is_dirty:
+		is_dirty = true
+		update_window_title()
+
+func clear_dirty() -> void:
+	is_dirty = false
+	update_window_title()
+
+func update_window_title() -> void:
+	if not is_inside_tree() or get_window() == null:
+		return
+	var base_title := "PNGTuber-Remix MCP V" + str(version)
+	var proj_label := save_path.get_file() if not save_path.is_empty() else "Unsaved"
+	var dirty_mark := " *" if is_dirty else ""
+	get_window().title = "%s — %s%s" % [base_title, proj_label, dirty_mark]
+
+func get_selected_parent_sprite() -> Node:
+	if held_sprites.size() >= 1:
+		var candidate = held_sprites[0]
+		if candidate != null and is_instance_valid(candidate) and candidate.get("sprite_object") != null and is_instance_valid(candidate.sprite_object):
+			return candidate
+	return null
+
+func attach_new_sprite_to_parent(sprte_obj: Node, parent_sprite: Node) -> void:
+	if sprte_obj == null or not is_instance_valid(sprte_obj):
+		return
+	if sprte_obj.get_parent() == null and sprite_container != null:
+		sprite_container.add_child(sprte_obj)
+	if parent_sprite != null and is_instance_valid(parent_sprite) and parent_sprite != sprte_obj and parent_sprite.get("sprite_object") != null and is_instance_valid(parent_sprite.sprite_object):
+		var og_pos: Vector2 = sprte_obj.global_position
+		if sprte_obj.get_parent() != null:
+			sprte_obj.get_parent().remove_child(sprte_obj)
+		parent_sprite.sprite_object.add_child(sprte_obj)
+		sprte_obj.parent_id = parent_sprite.sprite_id
+		sprte_obj.global_position = og_pos
+		sprte_obj.sprite_data.position = sprte_obj.position
 
 func _exit_tree() -> void:
 	DisplayServer.unregister_additional_output(obj)

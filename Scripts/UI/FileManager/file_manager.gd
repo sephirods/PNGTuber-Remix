@@ -11,11 +11,41 @@ var checked_sprited : Array = []
 var held_items_assets : Array = []
 var paths_placeholder = []
 var path_placeholder : String = ""
+var file_search_input: LineEdit = null
 
 func _ready() -> void:
+	call_deferred("_setup_file_search_bar")
 	Global.remake_image_manager.connect(remake_files)
 	Global.add_new_image.connect(add_file)
 	create_default()
+
+func _setup_file_search_bar() -> void:
+	if file_search_input != null:
+		return
+	var container: VBoxContainer = get_node_or_null("%ManageContain") as VBoxContainer
+	var margin_node: Node = get_node_or_null("%Margin")
+	if container == null or margin_node == null:
+		return
+	file_search_input = LineEdit.new()
+	file_search_input.placeholder_text = "Search files..."
+	file_search_input.clear_button_enabled = true
+	file_search_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	file_search_input.text_changed.connect(_filter_files_tree)
+	container.add_child(file_search_input)
+	container.move_child(file_search_input, margin_node.get_index())
+
+func _filter_files_tree(query: String) -> void:
+	var root: TreeItem = %Tree.get_root()
+	if root == null or root.get_child_count() == 0:
+		return
+	var assets: TreeItem = root.get_child(0)
+	if assets == null:
+		return
+	var q := query.strip_edges().to_lower()
+	var item: TreeItem = assets.get_first_child()
+	while item != null:
+		item.visible = q.is_empty() or (q in item.get_text(0).to_lower())
+		item = item.get_next()
 
 func create_default():
 	%Tree.clear()
@@ -40,12 +70,16 @@ func remake_files():
 	
 	var assets : TreeItem = %Tree.get_root().get_child(0)
 	assets.set_text(0, tr("TR_IMAGES") + " (" + str(assets.get_child_count()) + ")")
+	if file_search_input != null and not file_search_input.text.strip_edges().is_empty():
+		_filter_files_tree(file_search_input.text)
 
 func add_file(file : ImageData):
 		var spawn : TreeItem = %Tree.create_item(%Tree.get_root().get_child(0))
 		spawn.set_metadata(0, file)
 		spawn.set_text(0, file.image_name)
 		ImageTrimmer.set_thumbnail(spawn)
+		if file_search_input != null and not file_search_input.text.strip_edges().is_empty():
+			_filter_files_tree(file_search_input.text)
 
 func _on_add_image_button_pressed() -> void:
 	load_type = LoadType.Images

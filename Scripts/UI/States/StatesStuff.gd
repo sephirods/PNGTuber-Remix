@@ -33,6 +33,7 @@ func _on_delete_state_pressed():
 		Global.load_sprite_states(Global.current_state)
 		
 	update_state_numbering()
+	Global.mark_dirty()
 
 func update_state_numbering():
 	

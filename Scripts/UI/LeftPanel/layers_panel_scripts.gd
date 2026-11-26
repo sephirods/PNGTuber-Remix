@@ -7,84 +7,88 @@ var append_obj = preload("res://Misc/AppendageObject/Appendage_object.tscn")
 
 var has_folder : bool = false
 
+@onready var layer_popup: PopupMenu = get_node_or_null("%LayerPopup")
+@onready var replace_button: Button = get_node_or_null("%ReplaceButton")
+@onready var duplicate_button: Button = get_node_or_null("%DuplicateButton")
+@onready var delete_button: Button = get_node_or_null("%DeleteButton")
+@onready var add_normal_button: Button = get_node_or_null("%AddNormalButton")
+@onready var del_normal_button: Button = get_node_or_null("%DelNormalButton")
+@onready var rotate_image_btn: Button = get_node_or_null("%RotateImage")
+@onready var flip_h_btn: Button = get_node_or_null("%FlipH")
+@onready var flip_v_btn: Button = get_node_or_null("%FlipV")
+@onready var unlink_button: Button = get_node_or_null("%UnlinkButton")
+@onready var layers_tree_ref: Tree = get_node_or_null("%LayersTree")
+
 func _ready() -> void:
 	Settings.theme_changed.connect(change_theme)
+	Global.theme_update.connect(func(new_theme):
+		if layer_popup != null and is_instance_valid(layer_popup):
+			layer_popup.theme = new_theme
+	)
+	if layer_popup != null and is_instance_valid(layer_popup):
+		layer_popup.theme = Settings.current_theme
 	Global.deselect.connect(nullfy)
 	Global.reinfo.connect(enable)
 	nullfy()
 
 func change_theme(index):
-	match index:
-		0:
-			%LayerPopup.theme = preload("res://Themes/PurpleTheme/GUITheme.tres")
-		1:
-			%LayerPopup.theme = preload("res://Themes/BlueTheme/BlueTheme.tres")
-		2:
-			%LayerPopup.theme = preload("res://Themes/OrangeTheme/OrangeTheme.tres")
-		3:
-			%LayerPopup.theme = preload("res://Themes/WhiteTheme/WhiteTheme.tres")
-		4:
-			%LayerPopup.theme = preload("res://Themes/DarkTheme/DarkTheme.tres")
-		5:
-			%LayerPopup.theme = preload("res://Themes/GreenTheme/Green_theme.tres")
-		6:
-			%LayerPopup.theme = preload("res://Themes/FunkyTheme/Funkytheme.tres")
+	if layer_popup != null and is_instance_valid(layer_popup):
+		layer_popup.theme = Settings.current_theme
 
 func nullfy():
-	%ReplaceButton.disabled = true
-	%DuplicateButton.disabled = true
-	%DeleteButton.disabled = true
-	%AddNormalButton.disabled = true
-	%DelNormalButton.disabled = true
-	%RotateImage.disabled = false
-	%FlipH.disabled = false
-	%FlipV.disabled = false
-	%RotateImage.disabled = true
-	%FlipH.disabled = true
-	%FlipV.disabled = true
-	%UnlinkButton.disabled = true
+	replace_button.disabled = true
+	duplicate_button.disabled = true
+	delete_button.disabled = true
+	add_normal_button.disabled = true
+	del_normal_button.disabled = true
+	rotate_image_btn.disabled = true
+	flip_h_btn.disabled = true
+	flip_v_btn.disabled = true
+	unlink_button.disabled = true
 
 func enable():
-	%DuplicateButton.disabled = false
-	%DeleteButton.disabled = false
-	%UnlinkButton.disabled = false
-	%RotateImage.disabled = true
-	%FlipH.disabled = true
-	%FlipV.disabled = true
+	duplicate_button.disabled = false
+	delete_button.disabled = false
+	unlink_button.disabled = false
+	rotate_image_btn.disabled = true
+	flip_h_btn.disabled = true
+	flip_v_btn.disabled = true
 	
 	has_folder = false
 	for i in Global.held_sprites:
 		if i.get_value("folder") or Global.held_sprites.size() > 1:
-			%AddNormalButton.disabled = true
-			%DelNormalButton.disabled = true
-			%ReplaceButton.disabled = true
+			add_normal_button.disabled = true
+			del_normal_button.disabled = true
+			replace_button.disabled = true
 			has_folder = true
 		elif !i.get_value("folder") && !has_folder:
-			%AddNormalButton.disabled = false
-			%DelNormalButton.disabled = false
-			%ReplaceButton.disabled = false
+			add_normal_button.disabled = false
+			del_normal_button.disabled = false
+			replace_button.disabled = false
 		else:
-			%AddNormalButton.disabled = false
-			%DelNormalButton.disabled = false
-			%ReplaceButton.disabled = false
+			add_normal_button.disabled = false
+			del_normal_button.disabled = false
+			replace_button.disabled = false
 		
 		if i.get_value("folder") or has_folder:
-			%RotateImage.disabled = true
-			%FlipH.disabled = true
-			%FlipV.disabled = true
+			rotate_image_btn.disabled = true
+			flip_h_btn.disabled = true
+			flip_v_btn.disabled = true
 			continue
 		else:
 			if i.referenced_data != null:
 				if (i.referenced_data.is_apng or i.referenced_data.img_animated):
-					%RotateImage.disabled = true
-					%FlipH.disabled = true
-					%FlipV.disabled = true
+					rotate_image_btn.disabled = true
+					flip_h_btn.disabled = true
+					flip_v_btn.disabled = true
 				else:
-					%RotateImage.disabled = false
-					%FlipH.disabled = false
-					%FlipV.disabled = false
+					rotate_image_btn.disabled = false
+					flip_h_btn.disabled = false
+					flip_v_btn.disabled = false
 
 func _on_delete_button_pressed():
+	if not Global.held_sprites.is_empty():
+		UndoRedoManager.push_scene_snapshot()
 	for i in Global.held_sprites:
 		if i != null && is_instance_valid(i):
 			if InputMap.has_action(i.disappear_keys):
@@ -94,15 +98,20 @@ func _on_delete_button_pressed():
 			i.treeitem.free()
 			i.free()
 	Global.deselect.emit()
+	Global.mark_dirty()
+	Global.update_layers.emit(1)
 
 func _on_duplicate_button_pressed():
+	if Global.held_sprites.is_empty():
+		return
+	UndoRedoManager.push_scene_snapshot()
 	var sprites = []
 	var id_map = {}
 	for sprite in Global.held_sprites:
 		if sprite != null and is_instance_valid(sprite):
 			var base = duplicate_single(sprite, id_map)
 			sprites.append(base)
-			var layers = %LayersTree.get_all_layeritems_with_parent(sprite.treeitem, true)
+			var layers = layers_tree_ref.get_all_layeritems_with_parent(sprite.treeitem, true)
 			for layer in layers:
 				var t = layer.child.get_metadata(0).sprite_object
 				var child = duplicate_child(base, t, id_map)
@@ -256,23 +265,30 @@ func _on_add_sprite_button_pressed():
 	Global.main.load_sprites()
 
 func _on_folder_button_pressed():
+	UndoRedoManager.push_scene_snapshot()
 	var sprte_obj = sprite_obj.instantiate()
 	Global.sprite_container.add_child(sprte_obj)
 	var canv = CanvasTexture.new()
 	canv.diffuse_texture = Global.folder_texture
-	sprte_obj.get_node("%Sprite2D").texture =  canv
+	sprte_obj.get_node("%Sprite2D").texture = canv
 	sprte_obj.sprite_name = str("Folder")
 	sprte_obj.sprite_data.folder = true
+	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	sprte_obj.disappear_keys = str(sprte_obj.sprite_id) + "Disappear"
+	Global.attach_new_sprite_to_parent(sprte_obj, Global.get_selected_parent_sprite())
 	var states = get_tree().get_nodes_in_group("StateButtons").size()
 	for i in states:
-		sprte_obj.states.append({})
+		sprte_obj.states.append(sprte_obj.sprite_data.duplicate(true))
+	sprte_obj.save_state(Global.current_state)
 	Global.update_layers.emit(0, sprte_obj, "Sprite2D")
-	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	Global.mark_dirty()
 
 func _on_add_normal_button_pressed():
 	Global.main.add_normal_sprite()
 
 func _on_del_normal_button_pressed():
+	if not Global.held_sprites.is_empty():
+		UndoRedoManager.push_scene_snapshot()
 	for sprite in Global.held_sprites:
 		if sprite != null && is_instance_valid(sprite):
 			if not sprite.get_value("folder"):
@@ -285,8 +301,11 @@ func _on_add_appendage_pressed() -> void:
 	Global.main.load_append_sprites()
 
 func _on_flip_h_pressed() -> void:
+	if Global.held_sprites.is_empty():
+		return
 	var obj = Global.held_sprites[0]
 	if ImageTextureLoaderManager.check_valid(obj, obj.referenced_data):
+		UndoRedoManager.push_scene_snapshot()
 		print("d")
 		obj.flipped_h = !obj.flipped_h
 		print(obj.flipped_h)
@@ -297,8 +316,11 @@ func _on_flip_h_pressed() -> void:
 		return
 
 func _on_flip_v_pressed() -> void:
+	if Global.held_sprites.is_empty():
+		return
 	var obj = Global.held_sprites[0]
 	if ImageTextureLoaderManager.check_valid(obj, obj.referenced_data):
+		UndoRedoManager.push_scene_snapshot()
 		obj.flipped_v = !obj.flipped_v
 		check_flips(obj)
 		ImageTrimmer.set_thumbnail(Global.held_sprites[0].treeitem)
@@ -307,8 +329,11 @@ func _on_flip_v_pressed() -> void:
 		return
 
 func _on_rotate_image_pressed() -> void:
+	if Global.held_sprites.is_empty():
+		return
 	var obj = Global.held_sprites[0]
 	if ImageTextureLoaderManager.check_valid(obj, obj.referenced_data):
+		UndoRedoManager.push_scene_snapshot()
 		obj.rotated = wrap(obj.rotated + 1, 0, 4)
 		check_flips(obj)
 		ImageTrimmer.set_thumbnail(Global.held_sprites[0].treeitem)
@@ -318,11 +343,15 @@ func _on_rotate_image_pressed() -> void:
 
 func _on_unlink_button_pressed() -> void:
 	var has_unlinked : bool = false
+	var pushed_snap := false
 	for sprite in Global.held_sprites:
 		if sprite != null and is_instance_valid(sprite):
 			if sprite.get_parent() == Global.sprite_container or sprite.parent_id == 0:
 				continue
 			else:
+				if not pushed_snap:
+					UndoRedoManager.push_scene_snapshot()
+					pushed_snap = true
 				has_unlinked = true
 				var og_pos = sprite.global_position
 				sprite.get_parent().remove_child(sprite)
@@ -348,25 +377,35 @@ func check_flips(obj):
 
 
 func _on_comments_button_pressed() -> void:
+	UndoRedoManager.push_scene_snapshot()
 	var sprte_obj = comment_obj.instantiate()
 	Global.sprite_container.add_child(sprte_obj)
 	sprte_obj.sprite_type = "Comment"
 	sprte_obj.sprite_name = str("CommentBlock")
 	sprte_obj.sprite_data.folder = true
+	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	sprte_obj.disappear_keys = str(sprte_obj.sprite_id) + "Disappear"
+	Global.attach_new_sprite_to_parent(sprte_obj, Global.get_selected_parent_sprite())
 	var states = get_tree().get_nodes_in_group("StateButtons").size()
 	for i in states:
-		sprte_obj.states.append({})
+		sprte_obj.states.append(sprte_obj.sprite_data.duplicate(true))
+	sprte_obj.save_state(Global.current_state)
 	Global.update_layers.emit(0, sprte_obj, "Comment")
-	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	Global.mark_dirty()
 
 
 func _on_mesh_button_pressed() -> void:
+	UndoRedoManager.push_scene_snapshot()
 	var sprte_obj = mesh_obj.instantiate()
 	Global.sprite_container.add_child(sprte_obj)
 	sprte_obj.sprite_type = "Mesh"
 	sprte_obj.sprite_name = str("Mesh")
+	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	sprte_obj.disappear_keys = str(sprte_obj.sprite_id) + "Disappear"
+	Global.attach_new_sprite_to_parent(sprte_obj, Global.get_selected_parent_sprite())
 	var states = get_tree().get_nodes_in_group("StateButtons").size()
 	for i in states:
-		sprte_obj.states.append({})
+		sprte_obj.states.append(sprte_obj.sprite_data.duplicate(true))
+	sprte_obj.save_state(Global.current_state)
 	Global.update_layers.emit(0, sprte_obj, "Mesh")
-	sprte_obj.sprite_id = sprte_obj.get_instance_id()
+	Global.mark_dirty()

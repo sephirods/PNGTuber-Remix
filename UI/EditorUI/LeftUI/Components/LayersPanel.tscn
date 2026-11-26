@@ -275,8 +275,8 @@ layer_buttons = NodePath("../../LayersPanelScripts")
 [node name="LayerPopup" type="PopupMenu" parent="Layers/LayersScripts" unique_id=1302807447]
 unique_name_in_owner = true
 oversampling_override = 1.0
-size = Vector2i(312, 251)
-item_count = 9
+size = Vector2i(312, 275)
+item_count = 10
 item_0/text = "TR_ADD_SPRITES"
 item_0/id = 0
 item_1/text = "TR_ADD_FOLDER"
@@ -285,16 +285,18 @@ item_2/text = "TR_TOOLTIP_REPLACE_SPRITE"
 item_2/id = 2
 item_3/text = "TR_TOOLTIP_DUBLICATE"
 item_3/id = 3
-item_4/text = "TR_TOOLTIP_DELETE_NORMAL_MAP"
+item_4/text = "TR_TOOLTIP_DELETE_SPRITE"
 item_4/id = 4
 item_5/text = "TR_TOOLTIP_ADD_NORMAL_MAP"
 item_5/id = 5
-item_6/text = "TR_DESELECT"
-item_6/id = 7
-item_7/text = "TR_RECOLOR_LAYER"
-item_7/id = 8
-item_8/text = "EXPORT_SPRITES"
-item_8/id = 9
+item_6/text = "TR_TOOLTIP_DELETE_NORMAL_MAP"
+item_6/id = 6
+item_7/text = "TR_DESELECT"
+item_7/id = 7
+item_8/text = "TR_RECOLOR_LAYER"
+item_8/id = 8
+item_9/text = "EXPORT_SPRITES"
+item_9/id = 9
 
 [node name="PopupColor" type="PopupPanel" parent="Layers/LayersScripts" unique_id=195992560]
 unique_name_in_owner = true

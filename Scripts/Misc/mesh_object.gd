@@ -81,6 +81,7 @@ func _on_grab_button_down():
 			if not Input.is_action_pressed("ctrl"):
 				dragging = true
 				drag_offsets.clear()
+				record_drag_start()
 				var mouse_pos = get_parent().to_local(get_global_mouse_position())
 				for s in Global.held_sprites:
 					drag_offsets[s] = mouse_pos - s.position
@@ -88,12 +89,14 @@ func _on_grab_button_down():
 func _on_grab_button_up():
 	if selected && dragging:
 		save_state(Global.current_state)
+		commit_drag_undo()
 		dragging = false
 
 func _input(event: InputEvent) -> void:
 	if event.is_action_released("lmb"):
 		if selected && dragging:
 			save_state(Global.current_state)
+			commit_drag_undo()
 			dragging = false
 
 func save_state(id):

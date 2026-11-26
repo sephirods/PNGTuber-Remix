@@ -264,8 +264,9 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -107.0
+offset_left = -118.0
 offset_top = 6.0
+offset_right = -10.0
 offset_bottom = 34.0
 grow_horizontal = 0
 size_flags_horizontal = 8
@@ -336,12 +337,12 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="RightSide" type="HBoxContainer" parent="MainSplit/SecondarySplit" unique_id=848422107]
-custom_minimum_size = Vector2(410, 0)
+custom_minimum_size = Vector2(250, 0)
 layout_mode = 2
 
 [node name="RightPanel" type="Panel" parent="MainSplit/SecondarySplit/RightSide" unique_id=1046476417]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(410, 0)
+custom_minimum_size = Vector2(250, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
@@ -407,7 +408,7 @@ split_offset = -113
 
 [node name="Inspector" type="TabContainer" parent="MainSplit/SecondarySplit/RightSide/RightPanel/Margin/VBoxContainer/VSplit" unique_id=1099070921]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(350, 400)
+custom_minimum_size = Vector2(220, 120)
 clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3

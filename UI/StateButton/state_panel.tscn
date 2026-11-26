@@ -6,7 +6,7 @@
 [ext_resource type="PackedScene" uid="uid://bmkyb1ujgedh0" path="res://UI/StateButton/state_custom_remap_button.tscn" id="4_sr73d"]
 
 [node name="StatePanel" type="VBoxContainer" unique_id=806621602]
-custom_minimum_size = Vector2(350, 107)
+custom_minimum_size = Vector2(160, 84)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -26,7 +26,7 @@ alignment = 1
 
 [node name="AddState" type="Button" parent="HBoxContainer" unique_id=1730097346]
 visible = false
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(48, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "TR_ADD_NEW_STATE"
@@ -35,7 +35,7 @@ theme_override_font_sizes/font_size = 14
 text = "TR_ADD"
 
 [node name="DuplicateState" type="Button" parent="HBoxContainer" unique_id=955040410]
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(48, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "TR_ADD_NEW_STATE"
@@ -45,7 +45,7 @@ text = "TR_ADD"
 metadata/_edit_use_anchors_ = true
 
 [node name="StateRemap" type="Button" parent="HBoxContainer" unique_id=1518839876]
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(48, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "TR_REMAP_STATE_HOTKEYS"
@@ -55,7 +55,7 @@ text = "TR_REMAP"
 metadata/_edit_use_anchors_ = true
 
 [node name="DeleteState" type="Button" parent="HBoxContainer" unique_id=1843928606]
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(48, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "TR_DELETE_STATE"

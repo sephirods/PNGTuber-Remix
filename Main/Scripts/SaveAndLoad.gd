@@ -1,7 +1,10 @@
 extends Node
 
+signal save_completed(path: String, ok: bool)
+
 var save_dict: Dictionary = {}
 var can_load_plus: bool = false
+var is_saving: bool = false
 const YIELD_EVERY: int = 25
 
 var import_trimmed: bool = false
@@ -208,43 +211,317 @@ func save_data():
 		}
 	}
 
-func save_model(path: String) -> void:
-	Global.save_path = path
-	save_data()
-	var file := FileAccess.open(path, FileAccess.WRITE)
-	if not file:
-		push_error("SaveAndLoad: failed to open for write '%s': %s" % [path, FileAccess.get_open_error()])
-		Global.project_updates.emit("Save Failed!")
-		return
+func prepare_save_payload() -> Dictionary:
+	var sprites = get_tree().get_nodes_in_group("Sprites")
+	var inputs = get_tree().get_nodes_in_group("StateButtons")
+	var sprites_array : Array = []
+	var input_array : Array = []
+	var image_entries : Array = []
+	var seen_image_ids : Dictionary = {}
+	for i in Global.image_manager_data:
+		if !Settings.theme_settings.save_unused_files:
+			var used : bool = false
+			for img in Global.throwable_spawner.selected_items:
+				if img.image_data == i:
+					used = true
+					break
 
-	file.store_var(save_dict, true)
-	file.close()
-	
-	if !path.begins_with("res://"):
-		save_backup(save_dict, path)
+			for sp in sprites:
+				if sp == null or !is_instance_valid(sp): continue
+				if i == null or !is_instance_valid(i):
+					Global.image_manager_data.erase(i)
+					continue
+				if sp.used_image_id == i.id or sp.used_image_id_normal == i.id:
+					used = true
+					break
+			if !used:
+				continue
+		if seen_image_ids.has(i.id):
+			continue
+		seen_image_ids[i.id] = true
+		image_entries.append(i.prepare_async_data())
+
+	for input in inputs:
+		input_array.append({
+			"state_name": input.state_name,
+			"hot_key": input.saved_event,
+			"key_up": input.key_up,
+			"key_down": input.key_down,
+			"key_left": input.key_left,
+			"key_right": input.key_right,
+		})
+	for sprt in sprites:
+		sprt.save_state(Global.current_state)
+		var cleaned_array := []
+		for st in sprt.states:
+			if not st.is_empty():
+				cleaned_array.append(st.duplicate(true))
+
+		var saved_events : Array = []
+		if InputMap.has_action(sprt.disappear_keys):
+			for key in InputMap.action_get_events(sprt.disappear_keys):
+				saved_events.append(key)
+
+		var base = {}
+		if sprt.sprite_type == "Mesh":
+			var mesh : CustomMesh = sprt.get_node("%Sprite2D")
+			var saved_layers : Array = []
+			for layer in mesh.get_layers():
+				saved_layers.append({
+					top_left = layer.top_left,
+					top_middle = layer.top_middle,
+					top_right = layer.top_right,
+					middle_left = layer.middle_left,
+					center = layer.center,
+					middle_right = layer.middle_right,
+					bottom_left = layer.bottom_left,
+					bottom_middle = layer.bottom_middle,
+					bottom_right = layer.bottom_right,
+					external_velocity = layer.external_velocity,
+					stiffness = layer.stiffness,
+					damping = layer.damping,
+					mass = layer.mass,
+					follow_lerp = layer.follow_lerp,
+					noise_speed = layer.noise_speed,
+					noise_scale = layer.noise_scale,
+					sine_speed = layer.sine_speed,
+					sine_amplitude = layer.sine_amplitude,
+					target_strength = layer.target_strength,
+					motion = layer.motion
+				})
+			base = {
+				"original_vertices": PackedVector2Array(mesh.original_vertices),
+				"internal_vertices": PackedVector2Array(mesh.internal_vertices),
+				"base_vertices": PackedVector2Array(mesh.base_vertices),
+				"warps" : mesh.warps,
+				"triangles": mesh.triangles,
+				"states": cleaned_array,
+				"deform_layers" : saved_layers,
+				"sprite_name": sprt.sprite_name,
+				"sprite_id": sprt.sprite_id,
+				"parent_id": sprt.parent_id,
+				"sprite_type": sprt.sprite_type,
+				"is_asset": sprt.is_asset,
+				"saved_event": sprt.saved_event,
+				"was_active_before": sprt.was_active_before,
+				"should_disappear": sprt.should_disappear,
+				"show_only": sprt.show_only,
+				"saved_disappear": saved_events,
+				"hold_to_show": sprt.hold_to_show,
+				"is_collapsed": sprt.is_collapsed,
+				"is_premultiplied": true,
+				"layer_color": sprt.layer_color,
+				"image_id": sprt.used_image_id,
+				"normal_id": sprt.used_image_id_normal,
+				"rotated": sprt.rotated,
+				"flipped_h": sprt.flipped_h,
+				"flipped_v": sprt.flipped_v,
+				"rest_mode": sprt.rest_mode,
+				"ik_target" : -1,
+				"updated_follow_movement" : true,
+			}
+			if sprt.target_ik != null && is_instance_valid(sprt.target_ik):
+				base.set("ik_target", sprt.target_ik.sprite_id)
+		else:
+			base = {
+				"states": cleaned_array,
+				"sprite_name": sprt.sprite_name,
+				"sprite_id": sprt.sprite_id,
+				"parent_id": sprt.parent_id,
+				"sprite_type": sprt.sprite_type,
+				"is_asset": sprt.is_asset,
+				"saved_event": sprt.saved_event,
+				"was_active_before": sprt.was_active_before,
+				"should_disappear": sprt.should_disappear,
+				"show_only": sprt.show_only,
+				"saved_disappear": saved_events,
+				"hold_to_show": sprt.hold_to_show,
+				"is_collapsed": sprt.is_collapsed,
+				"is_premultiplied": true,
+				"layer_color": sprt.layer_color,
+				"image_id": sprt.used_image_id,
+				"normal_id": sprt.used_image_id_normal,
+				"rotated": sprt.rotated,
+				"flipped_h": sprt.flipped_h,
+				"flipped_v": sprt.flipped_v,
+				"rest_mode": sprt.rest_mode,
+				"ik_target" : -1,
+				"updated_follow_movement" : true,
+			}
+			if sprt.target_ik != null && is_instance_valid(sprt.target_ik):
+				base.set("ik_target", sprt.target_ik.sprite_id)
+		sprites_array.append(base)
+
+	var ids : Array = []
+	for thrw in Global.throwable_spawner.selected_items:
+		var throw : ThrowableResource = thrw
+		ids.append({
+			'image_id' : throw.image_data.id,
+			'mass' : throw.mass,
+			'friction' : throw.friction,
+			'rough' : throw.rough,
+			'bounce' : throw.bounce,
+			'absorb' : throw.absorb,
+			'gravity_scale' : throw.gravity_scale,
+			'inertia' : throw.inertia,
+			'shape' : throw.collision_shape,
+			'audio_buffer' : throw.audio_buffer
+		})
+
+	return {
+		"version": Global.version,
+		"sprites_array": sprites_array,
+		"settings_dict": Global.settings_dict.duplicate(true),
+		"input_array": input_array,
+		"image_entries": image_entries,
+		"throwable": {
+			'position' : Global.throwable_spawner.position,
+			'throw_force' : Global.throwable_spawner.throw_force,
+			'throwable_data' : ids,
+			'event' : InputMap.action_get_events('throwing')[0] if InputMap.action_get_events('throwing').size() > 0 else null,
+			'stop_event' : InputMap.action_get_events('throwing_pause')[0] if InputMap.action_get_events('throwing_pause').size() > 0 else null,
+			'throw_per_trigger' : Global.throwable_spawner.throw_per_trigger,
+			'spawn_variance' : Global.throwable_spawner.spawn_variance,
+			'both_sides' : Global.throwable_spawner.both_sides,
+			'base_mass' : Global.throwable_spawner.base_mass,
+			'time_variance' : Global.throwable_spawner.time_variance,
+		}
+	}
+
+func save_model(path: String, is_autosave: bool = false) -> void:
+	while is_saving:
+		await save_completed
+	is_saving = true
+
+	if not is_autosave:
+		Global.save_path = path
+		Global.project_updates.emit("Saving...")
+
+	var payload := prepare_save_payload()
+	var write_backup: bool = (not is_autosave) and (not path.begins_with("res://"))
+	var backup_dir_copy := backs_dir
+	var result_box := {"ok": false, "cache_updates": []}
+
+	var worker := func() -> void:
+		var image_array: Array = []
+		var cache_updates: Array = []
+		for entry in payload["image_entries"]:
+			var tex_bytes: PackedByteArray = entry["runtime_texture"]
+			if tex_bytes.is_empty() and entry["raw_img"] != null:
+				tex_bytes = entry["raw_img"].save_png_to_buffer()
+				cache_updates.append({"obj": entry["image_obj"], "bytes": tex_bytes})
+			image_array.append({
+				"runtime_texture": tex_bytes,
+				"anim_texture": entry["anim_texture"],
+				"img_animated": entry["img_animated"],
+				"is_apng": entry["is_apng"],
+				"image_data": entry["image_data"],
+				"image_name": entry["image_name"],
+				"trimmed": entry["trimmed"],
+				"offset": entry["offset"],
+				"id": entry["id"],
+				"sprite_sheet": entry["sprite_sheet"],
+			})
+
+		var out_dict := {
+			"version": payload["version"],
+			"sprites_array": payload["sprites_array"],
+			"settings_dict": payload["settings_dict"],
+			"input_array": payload["input_array"],
+			"image_manager_data": image_array,
+			"throwable": payload["throwable"],
+		}
+
+		var base_dir := path.get_base_dir()
+		if not base_dir.is_empty() and not DirAccess.dir_exists_absolute(base_dir):
+			DirAccess.make_dir_recursive_absolute(base_dir)
+
+		var tmp_path := path + ".tmp"
+		var file := FileAccess.open(tmp_path, FileAccess.WRITE)
+		if file == null:
+			push_error("SaveAndLoad: failed to open '%s': %s" % [tmp_path, FileAccess.get_open_error()])
+			return
+		file.store_var(out_dict, true)
+		file.close()
+
+		if write_backup:
+			if not DirAccess.dir_exists_absolute(backup_dir_copy):
+				DirAccess.make_dir_recursive_absolute(backup_dir_copy)
+			var ext := "." + path.get_extension()
+			var base_name := path.get_file().get_basename()
+			var bpath := backup_dir_copy.path_join(base_name + "_backup" + ext)
+			if FileAccess.file_exists(path):
+				if FileAccess.file_exists(bpath):
+					DirAccess.remove_absolute(bpath)
+				DirAccess.rename_absolute(path, bpath)
+
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+		var ren_err := DirAccess.rename_absolute(tmp_path, path)
+		if ren_err != OK:
+			push_error("SaveAndLoad: failed atomic rename to '%s': %s" % [path, ren_err])
+			return
+
+		result_box["ok"] = true
+		result_box["cache_updates"] = cache_updates
+
+	var task_id := WorkerThreadPool.add_task(worker)
+	while not WorkerThreadPool.is_task_completed(task_id):
 		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task_id)
 
-	Global.project_updates.emit("Project Saved!")
-	save_dict.clear()
+	for cu in result_box["cache_updates"]:
+		if cu["obj"] != null:
+			cu["obj"].cached_png_bytes = cu["bytes"]
+
+	var ok := bool(result_box["ok"])
+	is_saving = false
+	if ok:
+		if is_autosave:
+			var t := Time.get_time_string_from_system().substr(0, 5)
+			Global.project_updates.emit("Autosave saved (" + t + ")")
+		else:
+			Global.clear_dirty()
+			if not path.begins_with("res://") and not Settings.is_autosave_path(path):
+				Settings.add_recent_project(path)
+			Settings.mark_saved_clean(path)
+			Global.project_updates.emit("Project Saved!")
+	else:
+		Global.project_updates.emit("Save Failed!")
+	save_completed.emit(path, ok)
 
 func load_file(path: String, autoload : bool = false):
 	if !FileAccess.file_exists(path):
 		return
-	if autoload:
+	var recovered_from_autosave := Settings.is_autosave_path(path)
+	if autoload and not recovered_from_autosave:
 		Settings.theme_settings.path = path
 		Settings.save()
-	Global.save_path = path
+	Global._suppress_dirty = true
+	if recovered_from_autosave:
+		Global.save_path = ""
+	else:
+		Global.save_path = path
 	can_load_plus = false
 	if path.get_extension() == "save":
 		can_load_plus = true
 		load_pngplus_file(path)
 
 	else:
-		load_model(path)
-	
-	
-	Global.camera_pos.global_position = Global.settings_dict.pan
-	Global.camera.zoom = Global.settings_dict.zoom
+		await load_model(path)
+
+	if Global.camera_pos != null and is_instance_valid(Global.camera_pos):
+		Global.camera_pos.global_position = Global.settings_dict.pan
+	if Global.camera != null and is_instance_valid(Global.camera):
+		Global.camera.zoom = Global.settings_dict.zoom
+	Global._suppress_dirty = false
+	if recovered_from_autosave:
+		Global.save_path = ""
+		Global.mark_dirty()
+	else:
+		Global.clear_dirty()
+		if not path.begins_with("res://"):
+			Settings.add_recent_project(path)
 
 func load_model(path: String) -> void:
 	Global.delete_states.emit()
@@ -333,11 +610,7 @@ func load_model(path: String) -> void:
 		Global.sprite_container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	else:
 		Global.sprite_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	if Global.settings_dict.auto_save:
-		Settings.save_timer.wait_time = Global.settings_dict.auto_save_timer * 60
-		Settings.save_timer.start()
-	else:
-		Settings.save_timer.stop()
+	Settings.setup_auto_save()
 
 	if Global.throwable_spawner != null && is_instance_valid(Global.throwable_spawner):
 		var throwable = load_dict.get("throwable", {})
@@ -872,3 +1145,166 @@ func load_images_from_psd(path : String):
 
 func add_object_to_scene(image_data, add_as_appendage : bool = false, folder : bool = false, force_offset : bool = false, custom_name : String = ""):
 	LoadMisc.add_object_to_scene(image_data, add_as_appendage, folder, force_offset, custom_name)
+
+#----------------------------------------------------------------------------
+# Fast In-Memory Undo/Redo Scene Snapshots
+func capture_memory_snapshot() -> Dictionary:
+	var sprites = get_tree().get_nodes_in_group("Sprites")
+	var sprites_array: Array = []
+	for sprt in sprites:
+		if sprt == null or not is_instance_valid(sprt):
+			continue
+		sprt.save_state(Global.current_state)
+		var cleaned_array := []
+		for st in sprt.states:
+			if not st.is_empty():
+				cleaned_array.append(st.duplicate(true))
+		var saved_events: Array = []
+		if InputMap.has_action(sprt.disappear_keys):
+			for key in InputMap.action_get_events(sprt.disappear_keys):
+				saved_events.append(key)
+		var base := {
+			"states": cleaned_array,
+			"sprite_name": sprt.sprite_name,
+			"sprite_id": sprt.sprite_id,
+			"parent_id": sprt.parent_id,
+			"sprite_type": sprt.sprite_type,
+			"is_asset": sprt.is_asset,
+			"saved_event": sprt.saved_event,
+			"was_active_before": sprt.was_active_before,
+			"should_disappear": sprt.should_disappear,
+			"show_only": sprt.show_only,
+			"saved_disappear": saved_events,
+			"hold_to_show": sprt.hold_to_show,
+			"is_collapsed": sprt.is_collapsed,
+			"is_premultiplied": true,
+			"layer_color": sprt.layer_color,
+			"image_id": sprt.used_image_id,
+			"normal_id": sprt.used_image_id_normal,
+			"rotated": sprt.rotated,
+			"flipped_h": sprt.flipped_h,
+			"flipped_v": sprt.flipped_v,
+			"rest_mode": sprt.rest_mode,
+			"ik_target": sprt.target_ik.sprite_id if (sprt.target_ik != null and is_instance_valid(sprt.target_ik)) else -1,
+			"updated_follow_movement": true,
+		}
+		if sprt.sprite_type == "Mesh":
+			var mesh: CustomMesh = sprt.get_node("%Sprite2D")
+			var saved_layers: Array = []
+			for layer in mesh.get_layers():
+				saved_layers.append({
+					top_left = layer.top_left.duplicate(),
+					top_middle = layer.top_middle.duplicate(),
+					top_right = layer.top_right.duplicate(),
+					middle_left = layer.middle_left.duplicate(),
+					center = layer.center.duplicate(),
+					middle_right = layer.middle_right.duplicate(),
+					bottom_left = layer.bottom_left.duplicate(),
+					bottom_middle = layer.bottom_middle.duplicate(),
+					bottom_right = layer.bottom_right.duplicate(),
+					external_velocity = layer.external_velocity,
+					stiffness = layer.stiffness,
+					damping = layer.damping,
+					mass = layer.mass,
+					follow_lerp = layer.follow_lerp,
+					noise_speed = layer.noise_speed,
+					noise_scale = layer.noise_scale,
+					sine_speed = layer.sine_speed,
+					sine_amplitude = layer.sine_amplitude,
+					target_strength = layer.target_strength,
+					motion = layer.motion
+				})
+			base["original_vertices"] = PackedVector2Array(mesh.original_vertices)
+			base["internal_vertices"] = PackedVector2Array(mesh.internal_vertices)
+			base["base_vertices"] = PackedVector2Array(mesh.base_vertices)
+			base["warps"] = mesh.warps.duplicate(true)
+			base["triangles"] = mesh.triangles.duplicate()
+			base["deform_layers"] = saved_layers
+		sprites_array.append(base)
+
+	var selected_ids: Array = []
+	for s in Global.held_sprites:
+		if s != null and is_instance_valid(s):
+			selected_ids.append(s.sprite_id)
+
+	return {
+		"scene_snapshot": true,
+		"sprites_array": sprites_array,
+		"image_refs": Global.image_manager_data.duplicate(),
+		"current_state": Global.current_state,
+		"selected_ids": selected_ids,
+	}
+
+func restore_memory_snapshot(snap: Dictionary) -> void:
+	var saved_state: int = int(snap.get("current_state", Global.current_state))
+	var image_refs: Array = snap.get("image_refs", [])
+	for img in image_refs:
+		if img != null and not (img in Global.image_manager_data):
+			Global.image_manager_data.append(img)
+
+	Global.held_sprite = null
+	Global.held_sprites.clear()
+	Global.deselect.emit()
+
+	for i in get_tree().get_nodes_in_group("Sprites"):
+		if i != null and is_instance_valid(i):
+			if InputMap.has_action(str(i.sprite_id)):
+				InputMap.erase_action(str(i.sprite_id))
+			if InputMap.has_action(i.disappear_keys):
+				InputMap.erase_action(i.disappear_keys)
+			if i.get_parent() != null:
+				i.get_parent().remove_child(i)
+			i.free()
+
+	var fake_load_dict := {"image_manager_data": [true]}
+	var prev_trimmed := import_trimmed
+	var prev_resized := import_resized
+	import_trimmed = false
+	import_resized = false
+	for sprite in snap.get("sprites_array", []):
+		var sprite_obj
+		if sprite.has("sprite_type") and sprite.sprite_type == "WiggleApp":
+			sprite_obj = preload("res://Misc/AppendageObject/Appendage_object.tscn").instantiate()
+			set_common_data(sprite, sprite_obj)
+			load_normal_objects(fake_load_dict, sprite, sprite_obj)
+		elif sprite.has("sprite_type") and sprite.sprite_type == "Comment":
+			sprite_obj = preload("res://Misc/CommentObject/comment_object.tscn").instantiate()
+			set_common_data(sprite, sprite_obj)
+			load_comment_block_object(fake_load_dict, sprite, sprite_obj)
+		elif sprite.has("sprite_type") and sprite.sprite_type == "Mesh":
+			sprite_obj = preload("res://Misc/MeshObject/mesh_object.tscn").instantiate()
+			set_common_data(sprite, sprite_obj)
+			load_mesh_object(fake_load_dict, sprite, sprite_obj)
+		else:
+			sprite_obj = preload("res://Misc/SpriteObject/sprite_object.tscn").instantiate()
+			set_common_data(sprite, sprite_obj)
+			load_normal_objects(fake_load_dict, sprite, sprite_obj)
+	import_trimmed = prev_trimmed
+	import_resized = prev_resized
+
+	var state_count = get_tree().get_nodes_in_group("StateButtons").size()
+	for i in get_tree().get_nodes_in_group("Sprites"):
+		if i.states.size() < state_count:
+			for _l in range(state_count - i.states.size()):
+				i.states.append(i.sprite_data.duplicate(true))
+
+	var target_state: int = clampi(saved_state, 0, maxi(state_count - 1, 0))
+	Global.current_state = target_state
+	Global.load_sprite_states(target_state)
+	Global.remake_layers.emit()
+	Global.reparent_objects.emit(get_tree().get_nodes_in_group("Sprites"))
+	for i in get_tree().get_nodes_in_group("Sprites"):
+		i.old_reposition()
+		i.reference_ik_target()
+
+	var selected_ids: Array = snap.get("selected_ids", [])
+	var restored_held: Array[SpriteObject] = []
+	for i in get_tree().get_nodes_in_group("Sprites"):
+		if i.sprite_id in selected_ids:
+			restored_held.append(i)
+	if not restored_held.is_empty():
+		Global.held_sprites = restored_held
+		Global.reinfo.emit()
+	Global.remake_image_manager.emit()
+	Global.update_layer_visib.emit()
+	Global.update_pos_spins.emit()
