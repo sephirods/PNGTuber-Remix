@@ -112,6 +112,8 @@ var show_warning: bool = false:
 var new_rot = 0
 var static_view : bool = false
 var spinbox_held : bool = false
+var simulated_mouth : String = "auto"
+var simulated_blink : String = "auto"
 
 var main = null
 var sprite_container = null
@@ -231,9 +233,10 @@ func blinking():
 	blink_timer.wait_time = settings_dict.blink_speed
 	blink_timer.start()
 	await blink_timer.timeout
-	var rand = randi() % int(settings_dict.blink_chance)
-	if rand == 0:
-		blink.emit()
+	if simulated_blink == "auto":
+		var rand = randi() % int(settings_dict.blink_chance)
+		if rand == 0:
+			blink.emit()
 	blinking()
 
 func load_sprite_states(state):

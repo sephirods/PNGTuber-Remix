@@ -159,6 +159,10 @@ func _process(_delta: float) -> void:
 			actor.was_active_before = true
 	'''
 
+func apply_simulated_blink(closed: bool) -> void:
+	blinking = closed
+	update_to_mode_change(Global.mode)
+
 func update_to_mode_change(mode : int):
 	match mode:
 		0:
@@ -226,6 +230,7 @@ func update_to_mode_change(mode : int):
 				%Modifier.modulate.a = 1
 
 func editor_blink():
+	if Global.simulated_blink != "auto": return
 	if Tracker.working && actor.sprite_data.follow_eye != 0: return
 	if Global.mode == 0:
 		if actor.get_value("should_blink"):
@@ -254,6 +259,7 @@ func editor_blink():
 		blinking = false
 
 func blink():
+	if Global.simulated_blink != "auto": return
 	if Tracker.working && actor.sprite_data.follow_eye != 0: return
 	if Global.mode != 0:
 		if actor.get_value("should_blink"):
