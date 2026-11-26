@@ -530,8 +530,8 @@ func _on_message(peer_id: int, message: String):
 					if state_index >= 0:
 						var state_buttons = get_tree().get_nodes_in_group("StateButtons")
 						var state_button = state_buttons[state_index]
-						Global.current_state = state_index
-						Global.load_sprite_states(Global.current_state)
+						state_button.select_state()
+						Global.get_sprite_states(state_index)
 						send(peer_id, JSON.stringify({"event": "state", "result": "success", "state_id": state_index + 1, "state_name": state_button.state_name}))
 					else:
 						send(peer_id, JSON.stringify({"event": "state", "result": "failed", "error": "state not found", "identifier": identifier, "available_states": Global.settings_dict.get("states").size()}))
@@ -988,7 +988,7 @@ func _load_image_data_from_file(file_path: String, spawn, do_trim: bool, do_offs
 			image_data.image_data = FileAccess.get_file_as_bytes(file_path)
 			image_data.image_name = file_path.get_file().get_basename()
 	Global.image_manager_data.append(image_data)
-	Global.add_new_image.emit(image_data)
+	Global.remake_image_manager.emit()
 	return image_data
 
 func _is_descendant(candidate, potential_ancestor) -> bool:
@@ -1145,7 +1145,9 @@ func _handle_import_sprite(json_data: Dictionary) -> Dictionary:
 		var vis := bool(json_data["visible"])
 		sprte_obj.sprite_data.visible = vis
 		sprte_obj.visible = vis
-		sprte_obj.was_active_before = vis
+		sprte_obj.was_active_before = vis if sprte_obj.is_asset else true
+		if sprte_obj.has_node("%Sprite2D"):
+			sprte_obj.get_node("%Sprite2D").visible = vis if sprte_obj.is_asset else true
 
 	if sprite_type == "WiggleApp":
 		sprte_obj.correct_sprite_size()
@@ -1203,7 +1205,9 @@ func _handle_create_folder(json_data: Dictionary) -> Dictionary:
 		var vis := bool(json_data["visible"])
 		sprte_obj.sprite_data.visible = vis
 		sprte_obj.visible = vis
-		sprte_obj.was_active_before = vis
+		sprte_obj.was_active_before = vis if sprte_obj.is_asset else true
+		if sprte_obj.has_node("%Sprite2D"):
+			sprte_obj.get_node("%Sprite2D").visible = vis if sprte_obj.is_asset else true
 
 	sprte_obj.states = []
 	_ensure_sprite_states_synced(sprte_obj)
@@ -1436,9 +1440,14 @@ func _handle_set_sprite_properties(json_data: Dictionary) -> Dictionary:
 		if props.has("visible"):
 			var vis := bool(props["visible"])
 			sprite.visible = vis
-			sprite.was_active_before = vis
-			if sprite.has_node("%Sprite2D"):
-				sprite.get_node("%Sprite2D").visible = vis
+			if sprite.is_asset:
+				sprite.was_active_before = vis
+				if sprite.has_node("%Sprite2D"):
+					sprite.get_node("%Sprite2D").visible = vis
+			else:
+				sprite.was_active_before = true
+				if sprite.has_node("%Sprite2D"):
+					sprite.get_node("%Sprite2D").visible = true
 		if sprite.has_node("%ReactionConfig"):
 			sprite.get_node("%ReactionConfig").update_to_mode_change(Global.mode)
 
