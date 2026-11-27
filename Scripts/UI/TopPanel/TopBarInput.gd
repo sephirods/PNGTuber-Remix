@@ -52,6 +52,9 @@ var mcp_menu_btn: MenuButton = null
 var _mcp_last_event_ms: int = 0
 var _mcp_last_action_text: String = ""
 var _mcp_status_timer: Timer = null
+var sim_talk_btn: Button = null
+var sim_blink_btn: Button = null
+var sim_closed_btn: Button = null
 
 @onready var file_submenu_item_demos: PopupMenu = %Demos
 
@@ -192,6 +195,102 @@ func _setup_studio_topbar_tools() -> void:
 	_update_mcp_status_badge()
 	hbox.add_child(mcp_menu_btn)
 
+	var sim_sep := VSeparator.new()
+	sim_sep.custom_minimum_size = Vector2(4, 18)
+	hbox.add_child(sim_sep)
+
+	sim_talk_btn = _make_sim_quick_btn("Talk", "talk", true, "Simulate Talk (Toggle Mouth Open / Auto)")
+	sim_talk_btn.pressed.connect(func(): _on_view_sim_pressed(0))
+	hbox.add_child(sim_talk_btn)
+
+	sim_blink_btn = _make_sim_quick_btn("Blink", "blink", false, "Trigger Blink Once")
+	sim_blink_btn.pressed.connect(func(): _on_view_sim_pressed(1))
+	hbox.add_child(sim_blink_btn)
+
+	sim_closed_btn = _make_sim_quick_btn("Eyes Closed", "closed", true, "Hold Eyes Closed (Toggle Closed / Auto)")
+	sim_closed_btn.pressed.connect(func(): _on_view_sim_pressed(2))
+	hbox.add_child(sim_closed_btn)
+	_update_sim_quick_buttons()
+
+
+func _make_sim_quick_btn(label_txt: String, icon_kind: String, is_toggle: bool, tip: String) -> Button:
+	var b := Button.new()
+	b.text = label_txt
+	b.icon = _make_sim_icon(icon_kind)
+	b.expand_icon = false
+	b.toggle_mode = is_toggle
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 13)
+	b.tooltip_text = tip
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return b
+
+
+func _sim_draw_seg(img: Image, a: Vector2, b: Vector2, radius: float) -> void:
+	var ab := b - a
+	var denom := ab.length_squared()
+	for py in range(14):
+		for px in range(14):
+			var p := Vector2(float(px) + 0.5, float(py) + 0.5)
+			var d: float
+			if denom <= 0.00001:
+				d = p.distance_to(a)
+			else:
+				var t := clampf((p - a).dot(ab) / denom, 0.0, 1.0)
+				d = p.distance_to(a + ab * t)
+			var alpha := clampf(radius + 0.55 - d, 0.0, 1.0)
+			if alpha > 0.0:
+				var old := img.get_pixel(px, py)
+				img.set_pixel(px, py, Color(1.0, 1.0, 1.0, maxf(old.a, alpha)))
+
+
+func _make_sim_icon(kind: String) -> Texture2D:
+	var img := Image.create(14, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	match kind:
+		"talk":
+			# Open oval mouth + sound wave arcs
+			_sim_draw_seg(img, Vector2(2.0, 5.5), Vector2(6.5, 5.5), 0.9)
+			_sim_draw_seg(img, Vector2(2.0, 5.5), Vector2(2.0, 8.5), 0.9)
+			_sim_draw_seg(img, Vector2(6.5, 5.5), Vector2(6.5, 8.5), 0.9)
+			_sim_draw_seg(img, Vector2(2.0, 8.5), Vector2(6.5, 8.5), 0.9)
+			_sim_draw_seg(img, Vector2(9.2, 5.0), Vector2(9.8, 7.0), 0.75)
+			_sim_draw_seg(img, Vector2(9.8, 7.0), Vector2(9.2, 9.0), 0.75)
+			_sim_draw_seg(img, Vector2(11.6, 3.8), Vector2(12.4, 7.0), 0.75)
+			_sim_draw_seg(img, Vector2(12.4, 7.0), Vector2(11.6, 10.2), 0.75)
+		"blink":
+			# Open eye almond + pupil
+			_sim_draw_seg(img, Vector2(1.5, 7.0), Vector2(5.0, 4.0), 0.85)
+			_sim_draw_seg(img, Vector2(5.0, 4.0), Vector2(9.0, 4.0), 0.85)
+			_sim_draw_seg(img, Vector2(9.0, 4.0), Vector2(12.5, 7.0), 0.85)
+			_sim_draw_seg(img, Vector2(1.5, 7.0), Vector2(5.0, 10.0), 0.85)
+			_sim_draw_seg(img, Vector2(5.0, 10.0), Vector2(9.0, 10.0), 0.85)
+			_sim_draw_seg(img, Vector2(9.0, 10.0), Vector2(12.5, 7.0), 0.85)
+			_sim_draw_seg(img, Vector2(7.0, 7.0), Vector2(7.0, 7.0), 1.65)
+		"closed":
+			# Closed curved eyelid + 3 downward lashes
+			_sim_draw_seg(img, Vector2(2.0, 5.8), Vector2(5.2, 8.2), 0.9)
+			_sim_draw_seg(img, Vector2(5.2, 8.2), Vector2(8.8, 8.2), 0.9)
+			_sim_draw_seg(img, Vector2(8.8, 8.2), Vector2(12.0, 5.8), 0.9)
+			_sim_draw_seg(img, Vector2(4.2, 7.6), Vector2(3.4, 10.4), 0.75)
+			_sim_draw_seg(img, Vector2(7.0, 8.2), Vector2(7.0, 11.2), 0.75)
+			_sim_draw_seg(img, Vector2(9.8, 7.6), Vector2(10.6, 10.4), 0.75)
+	return ImageTexture.create_from_image(img)
+
+
+func _update_sim_quick_buttons() -> void:
+	var talk_on := Global.simulated_mouth == "open"
+	var closed_on := Global.simulated_blink == "closed"
+	if sim_talk_btn != null:
+		sim_talk_btn.set_pressed_no_signal(talk_on)
+		sim_talk_btn.modulate = Color(0.40, 0.96, 1.0) if talk_on else Color(1.0, 1.0, 1.0, 0.92)
+	if sim_blink_btn != null:
+		sim_blink_btn.modulate = Color(0.40, 0.96, 1.0) if closed_on else Color(1.0, 1.0, 1.0, 0.92)
+	if sim_closed_btn != null:
+		sim_closed_btn.set_pressed_no_signal(closed_on)
+		sim_closed_btn.modulate = Color(0.40, 0.96, 1.0) if closed_on else Color(1.0, 1.0, 1.0, 0.92)
+
 
 func _apply_simulated_blink_all(closed: bool) -> void:
 	for sprt in get_tree().get_nodes_in_group("Sprites"):
@@ -248,6 +347,7 @@ func _update_mcp_status_badge() -> void:
 		mcp_menu_btn.tooltip_text = "Click to inspect MCP server status & port"
 	else:
 		mcp_menu_btn.tooltip_text = "Click to inspect MCP server status & port\nLast action: %s" % _mcp_last_action_text
+	_update_sim_quick_buttons()
 
 
 func _refresh_edit_menu() -> void:
@@ -378,6 +478,7 @@ func _refresh_view_menu() -> void:
 	view_sim_submenu.add_item("Trigger Blink Once", 1)
 	view_sim_submenu.add_check_item("Hold Eyes Closed", 2)
 	view_sim_submenu.set_item_checked(2, Global.simulated_blink == "closed")
+	_update_sim_quick_buttons()
 
 
 func _on_view_menu_pressed(id: int) -> void:
@@ -421,6 +522,7 @@ func _on_view_sim_pressed(id: int) -> void:
 			else:
 				Global.simulated_blink = "closed"
 				_apply_simulated_blink_all(true)
+	_update_sim_quick_buttons()
 	_refresh_view_menu()
 
 
