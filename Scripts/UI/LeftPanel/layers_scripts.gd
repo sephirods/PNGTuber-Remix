@@ -7,6 +7,10 @@ signal sprite_info
 @export var layer_buttons : Node
 
 var search_input: LineEdit = null
+var _last_click_item: TreeItem = null
+var _last_click_ms: int = 0
+var _click_streak: int = 0
+var _editing_item: TreeItem = null
 
 @onready var popup_color: PopupPanel = get_node_or_null("%PopupColor")
 
@@ -21,6 +25,10 @@ func _ready() -> void:
 	Global.remake_layers.connect(remake_layers)
 	Global.update_layers.connect(update_layers)
 	layers_popup.connect("id_pressed",choosing_layers_popup)
+	if layers_popup != null and layers_popup.get_item_index(10) == -1:
+		layers_popup.add_separator()
+		layers_popup.add_item("Rename  (F2 / Triple-Click)", 10)
+	tree.item_edited.connect(_on_layers_tree_item_edited)
 	Global.deselect.connect(deselect_all)
 	Global.update_layer_visib.connect(update_visib_buttons)
 	Global.reparent_layers.connect(correct_rearrange)
@@ -59,6 +67,11 @@ func choosing_layers_popup(id):
 					popup_color.popup()
 		9:
 			SaveAndLoad.export_images(Global.held_sprites)
+		10:
+			if Global.held_sprites.size() > 0:
+				var target_spr = Global.held_sprites[0]
+				if target_spr != null and is_instance_valid(target_spr) and target_spr.treeitem != null and is_instance_valid(target_spr.treeitem):
+					_start_inline_rename(target_spr.treeitem)
 
 func update_layers(update_type : int, new_item = null, type : String = ""):
 	match update_type:
@@ -195,6 +208,35 @@ func _on_layers_tree_button_clicked(item: TreeItem, column: int, id: int, _mouse
 			item.set_button(column, id, preload("res://UI/Assets/EyeButton2.png"))
 
 func _on_layers_tree_gui_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+		if Global.held_sprites.size() > 0:
+			var spr = Global.held_sprites[0]
+			if spr != null and is_instance_valid(spr) and spr.treeitem != null and is_instance_valid(spr.treeitem):
+				_start_inline_rename(spr.treeitem)
+				tree.accept_event()
+		return
+
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var local_pos := tree.get_local_mouse_position()
+		var clicked_item: TreeItem = tree.get_item_at_position(local_pos)
+		if clicked_item == null or clicked_item == tree.get_root() or local_pos.x > tree.size.x - 34.0:
+			_last_click_item = null
+			_click_streak = 0
+		else:
+			var now_ms := Time.get_ticks_msec()
+			if clicked_item == _last_click_item and (now_ms - _last_click_ms) <= 650:
+				_click_streak += 1
+			else:
+				_last_click_item = clicked_item
+				_click_streak = 1
+			_last_click_ms = now_ms
+			if _click_streak >= 3:
+				_click_streak = 0
+				_last_click_item = null
+				_start_inline_rename(clicked_item)
+				tree.accept_event()
+				return
+
 	if event.is_action_pressed("rmb"):
 		var clicked_item: TreeItem = tree.get_item_at_position(tree.get_local_mouse_position())
 		if clicked_item == null or clicked_item == tree.get_root():
@@ -211,7 +253,56 @@ func _on_layers_tree_gui_input(event: InputEvent) -> void:
 			Global.held_sprites = cleaned
 			if Global.held_sprites.size() > 0:
 				Global.reinfo.emit()
+		var rename_idx := layers_popup.get_item_index(10)
+		if rename_idx != -1:
+			layers_popup.set_item_disabled(rename_idx, Global.held_sprites.is_empty())
 		layers_popup.popup(Rect2i(get_parent().get_global_mouse_position().x, get_parent().get_global_mouse_position().y, 100, 100))
+
+
+func _start_inline_rename(item: TreeItem) -> void:
+	if item == null or not is_instance_valid(item) or item == tree.get_root():
+		return
+	var meta = item.get_metadata(0)
+	if meta == null or not (meta is Dictionary) or not meta.has("sprite_object"):
+		return
+	_editing_item = item
+	tree.deselect_all()
+	item.select(0)
+	call_deferred("_deferred_edit_tree_item", item)
+
+
+func _deferred_edit_tree_item(item: TreeItem) -> void:
+	if item == null or not is_instance_valid(item):
+		return
+	item.set_editable(0, true)
+	item.select(0)
+	tree.edit_selected(true)
+
+
+func _on_layers_tree_item_edited() -> void:
+	var item: TreeItem = tree.get_edited()
+	if item == null:
+		item = _editing_item
+	_editing_item = null
+	if item == null or not is_instance_valid(item):
+		return
+	item.set_editable(0, false)
+	var meta = item.get_metadata(0)
+	if meta == null or not (meta is Dictionary) or not meta.has("sprite_object"):
+		return
+	var spr = meta["sprite_object"]
+	if spr == null or not is_instance_valid(spr):
+		return
+	var new_name := item.get_text(0).strip_edges()
+	if new_name.is_empty() or new_name == spr.sprite_name:
+		item.set_text(0, spr.sprite_name)
+		return
+	UndoRedoManager.push_scene_snapshot()
+	spr.sprite_name = new_name
+	item.set_text(0, new_name)
+	spr.save_state(Global.current_state)
+	Global.mark_dirty()
+	Global.reinfo.emit()
 
 func _on_layers_tree_multi_selected(item: TreeItem, _column: int, selected: bool) -> void:
 	call_deferred("select_items", item, _column, selected)

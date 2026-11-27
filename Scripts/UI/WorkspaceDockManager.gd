@@ -31,9 +31,11 @@ var _drag_panel_offset: Vector2 = Vector2.ZERO
 var _drag_was_docked: bool = false
 var _context_menu: PopupMenu = null
 var _context_panel_id: String = ""
+var _saved_owners: Array = []
 
 
 class DockableWorkspacePanel extends PanelContainer:
+	static var _hdr_icons: Dictionary = {}
 	var panel_id: String = ""
 	var manager: WorkspaceDockManager = null
 	var header_panel: PanelContainer = null
@@ -97,23 +99,23 @@ class DockableWorkspacePanel extends PanelContainer:
 		title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hbox.add_child(title_label)
 
-		up_btn = _make_hdr_btn("▲", "Move panel up")
+		up_btn = _make_hdr_btn("up", "Move panel up")
 		up_btn.pressed.connect(func(): manager.nudge_panel(panel_id, -1))
 		hbox.add_child(up_btn)
 
-		down_btn = _make_hdr_btn("▼", "Move panel down")
+		down_btn = _make_hdr_btn("down", "Move panel down")
 		down_btn.pressed.connect(func(): manager.nudge_panel(panel_id, 1))
 		hbox.add_child(down_btn)
 
-		swap_btn = _make_hdr_btn("⇄", "Move to opposite side dock (Left / Right)")
+		swap_btn = _make_hdr_btn("right", "Move to opposite side dock (Left / Right)")
 		swap_btn.pressed.connect(func(): manager.swap_panel_dock(panel_id))
 		hbox.add_child(swap_btn)
 
-		float_btn = _make_hdr_btn("⧉", "Float / Dock panel window")
+		float_btn = _make_hdr_btn("float", "Float / Dock panel window")
 		float_btn.pressed.connect(func(): manager.toggle_panel_float(panel_id))
 		hbox.add_child(float_btn)
 
-		collapse_btn = _make_hdr_btn("▾", "Collapse / Expand panel")
+		collapse_btn = _make_hdr_btn("expand", "Collapse / Expand panel")
 		collapse_btn.pressed.connect(func(): manager.toggle_panel_collapsed(panel_id))
 		hbox.add_child(collapse_btn)
 
@@ -140,13 +142,107 @@ class DockableWorkspacePanel extends PanelContainer:
 					true
 				)
 
-	func _make_hdr_btn(txt: String, tip: String) -> Button:
+	static func _dist_to_seg(p: Vector2, a: Vector2, b: Vector2) -> float:
+		var ab := b - a
+		var denom := ab.length_squared()
+		if denom <= 0.00001:
+			return p.distance_to(a)
+		var t := clampf((p - a).dot(ab) / denom, 0.0, 1.0)
+		return p.distance_to(a + ab * t)
+
+	static func _draw_aa_seg(img: Image, a: Vector2, b: Vector2, radius: float) -> void:
+		for py in range(24):
+			for px in range(24):
+				var p := Vector2(float(px) + 0.5, float(py) + 0.5)
+				var d := _dist_to_seg(p, a, b)
+				var alpha := clampf(radius + 0.6 - d, 0.0, 1.0)
+				if alpha > 0.0:
+					var old := img.get_pixel(px, py)
+					img.set_pixel(px, py, Color(1.0, 1.0, 1.0, maxf(old.a, alpha)))
+
+	static func _point_in_triangle(p: Vector2, a: Vector2, b: Vector2, c: Vector2) -> bool:
+		var v0 := c - a
+		var v1 := b - a
+		var v2 := p - a
+		var dot00 := v0.dot(v0)
+		var dot01 := v0.dot(v1)
+		var dot02 := v0.dot(v2)
+		var dot11 := v1.dot(v1)
+		var dot12 := v1.dot(v2)
+		var denom := dot00 * dot11 - dot01 * dot01
+		if absf(denom) < 0.00001:
+			return false
+		var inv := 1.0 / denom
+		var u := (dot11 * dot02 - dot01 * dot12) * inv
+		var v := (dot00 * dot12 - dot01 * dot02) * inv
+		return u >= 0.0 and v >= 0.0 and (u + v) <= 1.0
+
+	static func _draw_aa_triangle(img: Image, a: Vector2, b: Vector2, c: Vector2) -> void:
+		for py in range(24):
+			for px in range(24):
+				var p := Vector2(float(px) + 0.5, float(py) + 0.5)
+				var alpha := 0.0
+				if _point_in_triangle(p, a, b, c):
+					alpha = 1.0
+				else:
+					var d := minf(_dist_to_seg(p, a, b), minf(_dist_to_seg(p, b, c), _dist_to_seg(p, c, a)))
+					alpha = clampf(0.8 - d, 0.0, 1.0)
+				if alpha > 0.0:
+					var old := img.get_pixel(px, py)
+					img.set_pixel(px, py, Color(1.0, 1.0, 1.0, maxf(old.a, alpha)))
+
+	static func _get_hdr_icon(kind: String) -> Texture2D:
+		if _hdr_icons.has(kind):
+			return _hdr_icons[kind]
+		var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		match kind:
+			"up":
+				_draw_aa_triangle(img, Vector2(12.0, 6.5), Vector2(6.5, 16.5), Vector2(17.5, 16.5))
+			"down":
+				_draw_aa_triangle(img, Vector2(12.0, 17.5), Vector2(6.5, 7.5), Vector2(17.5, 7.5))
+			"right":
+				_draw_aa_seg(img, Vector2(5.5, 12.0), Vector2(17.0, 12.0), 1.35)
+				_draw_aa_seg(img, Vector2(12.5, 7.0), Vector2(17.8, 12.0), 1.35)
+				_draw_aa_seg(img, Vector2(12.5, 17.0), Vector2(17.8, 12.0), 1.35)
+			"left":
+				_draw_aa_seg(img, Vector2(18.5, 12.0), Vector2(7.0, 12.0), 1.35)
+				_draw_aa_seg(img, Vector2(11.5, 7.0), Vector2(6.2, 12.0), 1.35)
+				_draw_aa_seg(img, Vector2(11.5, 17.0), Vector2(6.2, 12.0), 1.35)
+			"float":
+				_draw_aa_seg(img, Vector2(9.0, 6.0), Vector2(18.0, 6.0), 1.1)
+				_draw_aa_seg(img, Vector2(18.0, 6.0), Vector2(18.0, 15.0), 1.1)
+				_draw_aa_seg(img, Vector2(9.0, 6.0), Vector2(9.0, 9.0), 1.1)
+				_draw_aa_seg(img, Vector2(15.0, 15.0), Vector2(18.0, 15.0), 1.1)
+				_draw_aa_seg(img, Vector2(6.0, 9.0), Vector2(15.0, 9.0), 1.1)
+				_draw_aa_seg(img, Vector2(15.0, 9.0), Vector2(15.0, 18.0), 1.1)
+				_draw_aa_seg(img, Vector2(15.0, 18.0), Vector2(6.0, 18.0), 1.1)
+				_draw_aa_seg(img, Vector2(6.0, 18.0), Vector2(6.0, 9.0), 1.1)
+			"dock":
+				_draw_aa_seg(img, Vector2(6.0, 6.0), Vector2(18.0, 6.0), 1.1)
+				_draw_aa_seg(img, Vector2(18.0, 6.0), Vector2(18.0, 18.0), 1.1)
+				_draw_aa_seg(img, Vector2(18.0, 18.0), Vector2(6.0, 18.0), 1.1)
+				_draw_aa_seg(img, Vector2(6.0, 18.0), Vector2(6.0, 6.0), 1.1)
+				_draw_aa_seg(img, Vector2(10.5, 6.0), Vector2(10.5, 18.0), 1.2)
+			"expand":
+				_draw_aa_seg(img, Vector2(7.0, 9.5), Vector2(12.0, 15.0), 1.35)
+				_draw_aa_seg(img, Vector2(17.0, 9.5), Vector2(12.0, 15.0), 1.35)
+			"collapse":
+				_draw_aa_seg(img, Vector2(9.5, 7.0), Vector2(15.0, 12.0), 1.35)
+				_draw_aa_seg(img, Vector2(9.5, 17.0), Vector2(15.0, 12.0), 1.35)
+		var tex := ImageTexture.create_from_image(img)
+		_hdr_icons[kind] = tex
+		return tex
+
+	func _make_hdr_btn(icon_kind: String, tip: String) -> Button:
 		var b := Button.new()
-		b.text = txt
+		b.text = ""
+		b.icon = _get_hdr_icon(icon_kind)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.flat = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(20, 20)
-		b.add_theme_font_size_override("font_size", 11)
 		b.tooltip_text = tip
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		return b
@@ -157,13 +253,13 @@ class DockableWorkspacePanel extends PanelContainer:
 		if body_holder != null:
 			body_holder.visible = not is_collapsed
 		if collapse_btn != null:
-			collapse_btn.text = "▸" if is_collapsed else "▾"
+			collapse_btn.icon = _get_hdr_icon("collapse" if is_collapsed else "expand")
 		if float_btn != null:
-			float_btn.text = "📌" if is_floating_mode else "⧉"
+			float_btn.icon = _get_hdr_icon("dock" if is_floating_mode else "float")
 			float_btn.tooltip_text = "Dock panel back to sidebar" if is_floating_mode else "Undock as floating palette"
 		if swap_btn != null:
 			swap_btn.visible = not is_floating_mode
-			swap_btn.text = "➡" if dock_side == "left" else "⬅"
+			swap_btn.icon = _get_hdr_icon("right" if dock_side == "left" else "left")
 		if up_btn != null:
 			up_btn.visible = not is_floating_mode
 		if down_btn != null:
@@ -395,12 +491,35 @@ func initialize(ctrl: Control) -> void:
 	floating_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ctrl.add_child(floating_layer)
 
+	_record_original_owners(control_root)
 	_setup_context_menu()
 	_prepare_dock_hosts()
 	_wrap_panels()
 	_load_layout_from_settings()
 	rebuild_layout()
 	Global.mode_changed.connect(func(_m): call_deferred("_sync_mesh_mode_visibility"))
+
+
+func _record_original_owners(root: Node) -> void:
+	_saved_owners.clear()
+	_collect_owners_recursive(root)
+
+
+func _collect_owners_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node.owner != null:
+		_saved_owners.append({"node": node, "owner": node.owner})
+	for c in node.get_children():
+		_collect_owners_recursive(c)
+
+
+func _restore_original_owners() -> void:
+	for entry in _saved_owners:
+		var n: Node = entry["node"]
+		var orig: Node = entry["owner"]
+		if n != null and is_instance_valid(n) and orig != null and is_instance_valid(orig) and orig.is_ancestor_of(n):
+			n.owner = orig
 
 
 func _setup_context_menu() -> void:
@@ -746,6 +865,7 @@ func rebuild_layout() -> void:
 	_populate_dock_column(left_dock_host, left_list, "left")
 	_populate_dock_column(right_dock_host, right_list, "right")
 	_update_dock_side_visibility(left_list, right_list)
+	_restore_original_owners()
 
 
 func _clear_split_containers(host: Control) -> void:
