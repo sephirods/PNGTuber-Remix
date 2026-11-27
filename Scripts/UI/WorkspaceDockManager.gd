@@ -49,12 +49,19 @@ class DockableWorkspacePanel extends PanelContainer:
 
 	var _is_floating: bool = false
 	var _is_collapsed: bool = false
+	var _dock_side: String = "left"
+	var _dock_resize_side: String = ""
 	var _resizing_dir: Vector2i = Vector2i.ZERO
 	var _resize_start_mouse: Vector2 = Vector2.ZERO
 	var _resize_start_rect: Rect2 = Rect2()
 	var _dragging_header: bool = false
 	var _drag_press_mouse: Vector2 = Vector2.ZERO
 	var _grab_offset: Vector2 = Vector2.ZERO
+
+	var border_overlay: Control = null
+	var left_grip: Control = null
+	var right_grip: Control = null
+	var bottom_grip: Control = null
 
 	const RESIZE_MARGIN: float = 7.0
 
@@ -124,11 +131,55 @@ class DockableWorkspacePanel extends PanelContainer:
 		body_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		body_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		body_holder.clip_contents = true
-		body_holder.add_theme_constant_override("margin_left", 2)
+		body_holder.add_theme_constant_override("margin_left", 5)
 		body_holder.add_theme_constant_override("margin_top", 2)
-		body_holder.add_theme_constant_override("margin_right", 2)
-		body_holder.add_theme_constant_override("margin_bottom", 2)
+		body_holder.add_theme_constant_override("margin_right", 5)
+		body_holder.add_theme_constant_override("margin_bottom", 5)
 		vbox.add_child(body_holder)
+
+		_setup_border_grips()
+		sort_children.connect(_layout_border_overlay)
+
+	func _setup_border_grips() -> void:
+		border_overlay = Control.new()
+		border_overlay.name = "BorderResizeOverlay"
+		border_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		border_overlay.z_index = 10
+		add_child(border_overlay)
+
+		left_grip = Control.new()
+		left_grip.name = "LeftBorderGrip"
+		left_grip.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		left_grip.offset_top = 26
+		left_grip.offset_right = 6
+		left_grip.mouse_filter = Control.MOUSE_FILTER_STOP
+		left_grip.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+		left_grip.gui_input.connect(func(ev): _on_border_grip_gui_input(ev, Vector2i(-1, 0)))
+		border_overlay.add_child(left_grip)
+
+		right_grip = Control.new()
+		right_grip.name = "RightBorderGrip"
+		right_grip.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+		right_grip.offset_top = 26
+		right_grip.offset_left = -6
+		right_grip.mouse_filter = Control.MOUSE_FILTER_STOP
+		right_grip.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+		right_grip.gui_input.connect(func(ev): _on_border_grip_gui_input(ev, Vector2i(1, 0)))
+		border_overlay.add_child(right_grip)
+
+		bottom_grip = Control.new()
+		bottom_grip.name = "BottomBorderGrip"
+		bottom_grip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		bottom_grip.offset_top = -6
+		bottom_grip.mouse_filter = Control.MOUSE_FILTER_STOP
+		bottom_grip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+		bottom_grip.gui_input.connect(_on_bottom_grip_gui_input)
+		border_overlay.add_child(bottom_grip)
+
+	func _layout_border_overlay() -> void:
+		if border_overlay != null:
+			border_overlay.position = Vector2.ZERO
+			border_overlay.size = size
 
 	func _draw() -> void:
 		if _is_floating and not _is_collapsed:
@@ -233,6 +284,7 @@ class DockableWorkspacePanel extends PanelContainer:
 	func apply_visual_flags(is_floating_mode: bool, is_collapsed: bool, dock_side: String) -> void:
 		_is_floating = is_floating_mode
 		_is_collapsed = is_collapsed
+		_dock_side = dock_side
 		if body_holder != null:
 			body_holder.visible = not is_collapsed
 		if collapse_btn != null:
@@ -248,12 +300,19 @@ class DockableWorkspacePanel extends PanelContainer:
 			up_btn.visible = not is_floating_mode
 		if down_btn != null:
 			down_btn.visible = not is_floating_mode
+		if left_grip != null:
+			left_grip.visible = (is_floating_mode or dock_side == "right") and not is_collapsed
+		if right_grip != null:
+			right_grip.visible = (is_floating_mode or dock_side == "left") and not is_collapsed
+		if bottom_grip != null:
+			bottom_grip.visible = is_floating_mode and not is_collapsed
 		if is_collapsed:
 			size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			custom_minimum_size = Vector2(manager.get_panel_min_size(panel_id).x, 30)
 		else:
 			size_flags_vertical = Control.SIZE_EXPAND_FILL
 			custom_minimum_size = manager.get_panel_min_size(panel_id)
+		call_deferred("_layout_border_overlay")
 		queue_redraw()
 
 	func _get_resize_dir(local_pos: Vector2) -> Vector2i:
@@ -317,8 +376,46 @@ class DockableWorkspacePanel extends PanelContainer:
 				set_process(true)
 				header_panel.accept_event()
 
+	func _on_border_grip_gui_input(event: InputEvent, dir: Vector2i) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if _is_floating:
+				move_to_front()
+				_resizing_dir = dir
+				_resize_start_mouse = get_global_mouse_position()
+				_resize_start_rect = Rect2(global_position, size)
+				set_process(true)
+			elif not _is_collapsed:
+				_dock_resize_side = _dock_side
+				set_process(true)
+			get_viewport().set_input_as_handled()
+
+	func _on_bottom_grip_gui_input(event: InputEvent) -> void:
+		if not _is_floating or _is_collapsed:
+			return
+		var dir := Vector2i(0, 1)
+		if event is InputEventMouseMotion or event is InputEventMouseButton:
+			var lx: float = event.position.x
+			if lx <= 14.0:
+				dir = Vector2i(-1, 1)
+			elif lx >= bottom_grip.size.x - 14.0:
+				dir = Vector2i(1, 1)
+		if event is InputEventMouseMotion:
+			if dir == Vector2i(-1, 1):
+				bottom_grip.mouse_default_cursor_shape = Control.CURSOR_BDIAGSIZE
+			elif dir == Vector2i(1, 1):
+				bottom_grip.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
+			else:
+				bottom_grip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			move_to_front()
+			_resizing_dir = dir
+			_resize_start_mouse = get_global_mouse_position()
+			_resize_start_rect = Rect2(global_position, size)
+			set_process(true)
+			bottom_grip.accept_event()
+
 	func _input(event: InputEvent) -> void:
-		if not _dragging_header and _resizing_dir == Vector2i.ZERO:
+		if not _dragging_header and _resizing_dir == Vector2i.ZERO and _dock_resize_side.is_empty():
 			return
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			_finish_active_interaction()
@@ -328,7 +425,7 @@ class DockableWorkspacePanel extends PanelContainer:
 			_update_active_interaction()
 
 	func _process(_delta: float) -> void:
-		if not _dragging_header and _resizing_dir == Vector2i.ZERO:
+		if not _dragging_header and _resizing_dir == Vector2i.ZERO and _dock_resize_side.is_empty():
 			set_process(false)
 			return
 		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -337,6 +434,9 @@ class DockableWorkspacePanel extends PanelContainer:
 		_update_active_interaction()
 
 	func _update_active_interaction() -> void:
+		if not _dock_resize_side.is_empty():
+			manager.resize_dock_sidebar(_dock_resize_side, get_global_mouse_position().x, false)
+			return
 		if _dragging_header:
 			var cur_mouse := get_global_mouse_position()
 			if not _is_floating:
@@ -368,6 +468,10 @@ class DockableWorkspacePanel extends PanelContainer:
 			size = r.size
 
 	func _finish_active_interaction() -> void:
+		if not _dock_resize_side.is_empty():
+			var side := _dock_resize_side
+			_dock_resize_side = ""
+			manager.resize_dock_sidebar(side, get_global_mouse_position().x, true)
 		if _dragging_header:
 			_dragging_header = false
 			if _is_floating:
@@ -570,6 +674,7 @@ func _prepare_dock_hosts() -> void:
 		left_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		left_margin.grow_horizontal = Control.GROW_DIRECTION_END
 		left_margin.clip_contents = true
+		left_margin.add_theme_constant_override("margin_right", 2)
 	var left_vbox := left_panel.get_node_or_null("MarginContainer/VBox") as VBoxContainer
 	if left_vbox != null:
 		left_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -590,6 +695,7 @@ func _prepare_dock_hosts() -> void:
 		right_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		right_margin.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		right_margin.clip_contents = true
+		right_margin.add_theme_constant_override("margin_left", 2)
 	var right_vbox := right_panel.get_node_or_null("Margin/VBoxContainer") as VBoxContainer
 	if right_vbox != null:
 		right_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -937,6 +1043,31 @@ func _populate_dock_column(host: VBoxContainer, ids: Array[String], dock_side: S
 			host.add_child(wp)
 			var handle := DockResizeHandle.new(p_id, dock_side, self)
 			host.add_child(handle)
+
+
+func resize_dock_sidebar(dock_side: String, global_mouse_x: float, save_now: bool) -> void:
+	var vp_w := maxf(800.0, get_viewport().get_visible_rect().size.x)
+	if dock_side == "left" and main_split != null:
+		var new_w := clampf(global_mouse_x - main_split.global_position.x, 180.0, minf(560.0, vp_w * 0.45))
+		var off := int(round(new_w))
+		main_split.split_offset = off
+		if save_now:
+			layout_state["left_split"] = off
+			Settings.theme_settings.left = off
+			_save_layout_to_settings()
+	elif dock_side == "right" and secondary_split != null:
+		var right_edge := secondary_split.global_position.x + secondary_split.size.x
+		var new_w := clampf(right_edge - global_mouse_x, 240.0, minf(680.0, vp_w * 0.48))
+		var off := -int(round(new_w))
+		if right_side != null:
+			right_side.custom_minimum_size = Vector2(240, 0)
+		if right_panel != null:
+			right_panel.custom_minimum_size = Vector2(240, 0)
+		secondary_split.split_offset = off
+		if save_now:
+			layout_state["right_split"] = off
+			Settings.theme_settings.right = off
+			_save_layout_to_settings()
 
 
 func _update_dock_side_visibility(left_list: Array[String], right_list: Array[String]) -> void:

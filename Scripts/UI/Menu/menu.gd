@@ -22,6 +22,14 @@ func init_switch_session():
 		%Scene.add_child(%MenuScreenPopup.streamer_mode.instantiate())
 
 func auto_load_model():
+	var cmd_args: PackedStringArray = OS.get_cmdline_args()
+	cmd_args.append_array(OS.get_cmdline_user_args())
+	for raw_arg in cmd_args:
+		var clean_arg := str(raw_arg).strip_edges().trim_prefix("\"").trim_suffix("\"")
+		if clean_arg.get_extension().to_lower() == "pngremix" and FileAccess.file_exists(clean_arg):
+			await get_tree().create_timer(0.1).timeout
+			SaveAndLoad.load_file(clean_arg, true)
+			return
 	if Settings.theme_settings.auto_load:
 		if FileAccess.file_exists(Settings.theme_settings.path):
 			await get_tree().create_timer(0.1).timeout
