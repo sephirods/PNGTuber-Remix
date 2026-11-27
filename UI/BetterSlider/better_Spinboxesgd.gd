@@ -50,19 +50,26 @@ func get_value() -> String:
 		Global.Mouth.Screaming: return "scream_" + value_to_update
 		_: return value_to_update
 
-func _on_spinbox_focused():
-	Global.spinbox_held = true
-	held_spinbox = self
+func _capture_current_values() -> void:
 	val = []
-	if Global.held_sprites.is_empty(): return
+	if Global.held_sprites.is_empty():
+		return
 	for obj in Global.held_sprites:
-		var d = {
+		if obj == null or not is_instance_valid(obj) or sp_type == "Null":
+			continue
+		if not update_mesh and (value_to_update in obj.sprite_data):
+			val.append({
 				node = obj,
+				sprite_id = obj.sprite_id,
 				action = value_to_update,
 				state = Global.current_state,
 				value = obj.sprite_data[value_to_update]
-			}
-		val.append(d)
+			})
+
+func _on_spinbox_focused():
+	Global.spinbox_held = true
+	held_spinbox = self
+	_capture_current_values()
 
 
 func _on_spinbox_unfocused():
@@ -71,8 +78,9 @@ func _on_spinbox_unfocused():
 
 func _on_spin_box_value_value_changed(nvalue):
 	if should_change:
-		if held_spinbox:
-			_apply_value_to_selected(nvalue, true)
+		if held_spinbox == null or val.is_empty():
+			_capture_current_values()
+		_apply_value_to_selected(nvalue, true)
 		held_spinbox = null
 		Global.spinbox_held = false
 		%SpinBoxValue.get_line_edit().release_focus()
@@ -112,8 +120,9 @@ func _apply_value_to_selected(nvalue: float, push_undo: bool):
 		for i in val:
 			i.merge({new_val = sprite.sprite_data[value_to_update]}, true)
 		
-	if push_undo:
-		UndoRedoManager.push_data(val)
+	if push_undo and not val.is_empty():
+		UndoRedoManager.push_data(val.duplicate(true))
+		val = []
 
 func nullfy():
 	%SpinBoxValue.editable = false

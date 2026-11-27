@@ -97,16 +97,24 @@ static func undo_action_object(data):
 			target_node.layer_color = dt.value
 			Global.remake_layers.emit()
 			continue
-		if target_node.get_value(dt.action) == null: continue
-		if target_node.states.is_empty() : continue
+		if dt.action == "rest_mode":
+			target_node.rest_mode = int(dt.value)
+			continue
+		if not (dt.action in target_node.sprite_data):
+			continue
+		if target_node.states.is_empty():
+			continue
 		if target_node.states.size() > dt.state:
 			if Global.current_state == dt.state:
 				target_node.sprite_data[dt.action] = dt.value
+				StateButton.multi_edit(dt.value, dt.action, target_node, target_node.states)
 				target_node.save_state(dt.state)
 				target_node.get_state(dt.state)
-				Global.reinfo.emit()
+				if dt.action in ["anchor_id", "sync_appendage"] and target_node.has_method("set_anchor_sprite"):
+					target_node.set_anchor_sprite()
 			else:
 				target_node.states[dt.state][dt.action] = dt.value
+	Global.reinfo.emit()
 	Global.update_pos_spins.emit()
 	Global.update_offset_spins.emit()
 	Global.update_layer_visib.emit()
@@ -123,16 +131,24 @@ static func redo_action_object(data):
 			target_node.layer_color = dt.new_val
 			Global.remake_layers.emit()
 			continue
-		if target_node.get_value(dt.action) == null: continue
-		if target_node.states.is_empty() : continue
+		if dt.action == "rest_mode":
+			target_node.rest_mode = int(dt.new_val)
+			continue
+		if not (dt.action in target_node.sprite_data):
+			continue
+		if target_node.states.is_empty():
+			continue
 		if target_node.states.size() > dt.state:
 			if Global.current_state == dt.state:
 				target_node.sprite_data[dt.action] = dt.new_val
+				StateButton.multi_edit(dt.new_val, dt.action, target_node, target_node.states)
 				target_node.save_state(dt.state)
 				target_node.get_state(dt.state)
-				Global.reinfo.emit()
+				if dt.action in ["anchor_id", "sync_appendage"] and target_node.has_method("set_anchor_sprite"):
+					target_node.set_anchor_sprite()
 			else:
 				target_node.states[dt.state][dt.action] = dt.new_val
+	Global.reinfo.emit()
 	Global.update_pos_spins.emit()
 	Global.update_offset_spins.emit()
 	Global.update_layer_visib.emit()

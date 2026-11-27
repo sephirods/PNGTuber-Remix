@@ -171,26 +171,32 @@ func _on_blend_state_pressed(id):
 	UndoRedoManager.push_data(undo_redo_data)
 
 func update_pos_spins():
+	var prev_change := should_change
+	should_change = false
 	for i in Global.held_sprites:
 		%PosXSpinBox.value = i.position.x
 		%PosYSpinBox.value = i.position.y
 		%RotSpinBox.value = i.rotation / 0.01745
 		i.save_state(Global.current_state)
+	should_change = prev_change
 
 func update_offset():
+	var prev_change := should_change
+	should_change = false
 	for i in Global.held_sprites:
 		%OffsetXSpinBox.value = i.get_value("offset").x
 		%OffsetYSpinBox.value = i.get_value("offset").y
 		update_pos_spins()
+	should_change = prev_change
 
 func _on_color_picker_button_color_changed(color: Color) -> void:
 	if should_change:
 		var undo_redo_data : Array = []
 		for i in Global.held_sprites:
-			var d = submit_to_undo_redo_manager(i, "modulate", Global.current_state, i.sprite_data.colored , color)
+			var d = submit_to_undo_redo_manager(i, "colored", Global.current_state, i.sprite_data.colored , color)
 			i.modulate = color
 			i.sprite_data.colored = color
-			StateButton.multi_edit(color, "modulate", i, i.states)
+			StateButton.multi_edit(color, "colored", i, i.states)
 			i.save_state(Global.current_state)
 			undo_redo_data.append(d)
 		UndoRedoManager.push_data(undo_redo_data)
@@ -214,48 +220,55 @@ func _on_tint_picker_button_color_changed(ncolor: Color) -> void:
 		UndoRedoManager.push_data(undo_redo_data)
 
 func _on_pos_x_spin_box_value_changed(value):
-	if %PosXSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var snapped_value: float = value
-			if Global.grid_snap:
-				snapped_value = Global.snap_position(Vector2(value, 0.0)).x
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "position", Global.current_state, i.position , Vector2(snapped_value,i.position.y))
-				i.sprite_data.position.x = snapped_value
-				i.position.x = snapped_value
-				StateButton.multi_edit(snapped_value, "position", i, i.states, true, "x")
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var snapped_value: float = value
+		if Global.grid_snap:
+			snapped_value = Global.snap_position(Vector2(value, 0.0)).x
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if is_equal_approx(i.sprite_data.position.x, snapped_value):
+				continue
+			var d = submit_to_undo_redo_manager(i, "position", Global.current_state, i.sprite_data.position, Vector2(snapped_value, i.sprite_data.position.y))
+			i.sprite_data.position.x = snapped_value
+			i.position.x = snapped_value
+			StateButton.multi_edit(snapped_value, "position", i, i.states, true, "x")
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_pos_y_spin_box_value_changed(value):
-	if %PosYSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var snapped_value: float = value
-			if Global.grid_snap:
-				snapped_value = Global.snap_position(Vector2(0.0, value)).y
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "position", Global.current_state, i.position , Vector2(i.position.x,snapped_value))
-				i.sprite_data.position.y = snapped_value
-				i.position.y = snapped_value
-				StateButton.multi_edit(snapped_value, "position", i, i.states, true, "y")
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var snapped_value: float = value
+		if Global.grid_snap:
+			snapped_value = Global.snap_position(Vector2(0.0, value)).y
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if is_equal_approx(i.sprite_data.position.y, snapped_value):
+				continue
+			var d = submit_to_undo_redo_manager(i, "position", Global.current_state, i.sprite_data.position, Vector2(i.sprite_data.position.x, snapped_value))
+			i.sprite_data.position.y = snapped_value
+			i.position.y = snapped_value
+			StateButton.multi_edit(snapped_value, "position", i, i.states, true, "y")
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_rot_spin_box_value_changed(value):
-	if %RotSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "rotation", Global.current_state, i.rotation , value)
-				i.rotation = value * 0.01745
-				i.sprite_data.rotation = value * 0.01745
-				StateButton.multi_edit(i.sprite_data.rotation, "rotation", i, i.states)
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var rad_val: float = value * 0.01745
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if is_equal_approx(i.sprite_data.rotation, rad_val):
+				continue
+			var d = submit_to_undo_redo_manager(i, "rotation", Global.current_state, i.sprite_data.rotation, rad_val)
+			i.rotation = rad_val
+			i.sprite_data.rotation = rad_val
+			StateButton.multi_edit(i.sprite_data.rotation, "rotation", i, i.states)
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_visible_toggled(toggled_on):
@@ -278,80 +291,96 @@ func _on_visible_toggled(toggled_on):
 		UndoRedoManager.push_data(undo_redo_data)
 
 func _on_z_order_spinbox_value_changed(value):
-	if %ZOrderSpinbox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "z_index", Global.current_state, i.sprite_data.z_index , value)
-				i.sprite_data.z_index = value
-				StateButton.multi_edit(value, "z_index", i, i.states)
-				i.get_node("%Modifier1").z_index = value
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if int(i.sprite_data.z_index) == int(value):
+				continue
+			var d = submit_to_undo_redo_manager(i, "z_index", Global.current_state, i.sprite_data.z_index , value)
+			i.sprite_data.z_index = value
+			StateButton.multi_edit(value, "z_index", i, i.states)
+			i.get_node("%Modifier1").z_index = value
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_size_spin_y_box_value_changed(value):
-	if %SizeSpinYBox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "scale", Global.current_state, i.sprite_data.scale , Vector2(i.sprite_data.scale.x, value))
-				i.sprite_data.scale.y = value
-				i.scale.y = value
-				StateButton.multi_edit(value, "scale", i, i.states, true, )
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if is_equal_approx(i.sprite_data.scale.y, value):
+				continue
+			var d = submit_to_undo_redo_manager(i, "scale", Global.current_state, i.sprite_data.scale , Vector2(i.sprite_data.scale.x, value))
+			i.sprite_data.scale.y = value
+			i.scale.y = value
+			StateButton.multi_edit(value, "scale", i, i.states, true, "y")
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_size_spin_box_value_changed(value):
-	if %SizeSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "scale", Global.current_state, i.sprite_data.scale , Vector2(value, i.sprite_data.scale.y))
-				i.sprite_data.scale.x = value
-				i.scale.x = value
-				StateButton.multi_edit(value, "scale", i, i.states, true, "x")
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			if is_equal_approx(i.sprite_data.scale.x, value):
+				continue
+			var d = submit_to_undo_redo_manager(i, "scale", Global.current_state, i.sprite_data.scale , Vector2(value, i.sprite_data.scale.y))
+			i.sprite_data.scale.x = value
+			i.scale.x = value
+			StateButton.multi_edit(value, "scale", i, i.states, true, "x")
+			i.save_state(Global.current_state)
+			undo_redo_data.append(d)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
 
 func _on_offset_y_spin_box_value_changed(value):
-	if %OffsetYSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "offset", Global.current_state, i.sprite_data.offset , Vector2(i.sprite_data.offset.x, value))
-				var of = i.get_value("offset").y - value
-				i.sprite_data.position.y += of
-				i.position.y = i.get_value("position").y
-				i.sprite_data.offset.y = value
-				StateButton.multi_edit(i.sprite_data.position.y, "position", i, i.states, true, "y")
-				StateButton.multi_edit(value, "offset", i, i.states, true, "y")
-				i.get_node("%Sprite2D").position.y = i.get_value("offset").y
-				i.save_state(Global.current_state)
-				update_pos_spins()
-				undo_redo_data.append(d)
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			var old_offset: Vector2 = i.sprite_data.offset
+			var old_pos: Vector2 = i.sprite_data.position
+			if is_equal_approx(old_offset.y, value):
+				continue
+			var of = i.get_value("offset").y - value
+			var new_pos := Vector2(old_pos.x, old_pos.y + of)
+			var new_offset := Vector2(old_offset.x, value)
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "position", Global.current_state, old_pos, new_pos))
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "offset", Global.current_state, old_offset, new_offset))
+			i.sprite_data.position.y = new_pos.y
+			i.position.y = i.get_value("position").y
+			i.sprite_data.offset.y = value
+			StateButton.multi_edit(i.sprite_data.position.y, "position", i, i.states, true, "y")
+			StateButton.multi_edit(value, "offset", i, i.states, true, "y")
+			i.get_node("%Sprite2D").position.y = i.get_value("offset").y
+			i.save_state(Global.current_state)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
+		update_pos_spins()
 
 func _on_offset_x_spin_box_value_changed(value):
-	if %OffsetXSpinBox.get_line_edit().has_focus():
-		if should_change:
-			var undo_redo_data : Array = []
-			for i in Global.held_sprites:
-				var d = submit_to_undo_redo_manager(i, "offset", Global.current_state, i.sprite_data.offset , Vector2(value,i.sprite_data.offset.y))
-				var of = i.get_value("offset").x - value
-				i.sprite_data.position.x += of
-				i.position.x = i.get_value("position").x
-				i.sprite_data.offset.x = value
-				StateButton.multi_edit(i.sprite_data.position.x, "position", i, i.states, true, "x")
-				StateButton.multi_edit(value, "offset", i, i.states, true, "x")
-
-				i.get_node("%Sprite2D").position.x = i.get_value("offset").x
-				i.save_state(Global.current_state)
-				undo_redo_data.append(d)
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			var old_offset: Vector2 = i.sprite_data.offset
+			var old_pos: Vector2 = i.sprite_data.position
+			if is_equal_approx(old_offset.x, value):
+				continue
+			var of = i.get_value("offset").x - value
+			var new_pos := Vector2(old_pos.x + of, old_pos.y)
+			var new_offset := Vector2(value, old_offset.y)
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "position", Global.current_state, old_pos, new_pos))
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "offset", Global.current_state, old_offset, new_offset))
+			i.sprite_data.position.x = new_pos.x
+			i.position.x = i.get_value("position").x
+			i.sprite_data.offset.x = value
+			StateButton.multi_edit(i.sprite_data.position.x, "position", i, i.states, true, "x")
+			StateButton.multi_edit(value, "offset", i, i.states, true, "x")
+			i.get_node("%Sprite2D").position.x = i.get_value("offset").x
+			i.save_state(Global.current_state)
+		if not undo_redo_data.is_empty():
 			UndoRedoManager.push_data(undo_redo_data)
-
 		update_pos_spins()
 
 func _on_flip_sprite_h_toggled(toggled_on: bool) -> void:
@@ -386,7 +415,7 @@ func _on_flip_sprite_v_toggled(toggled_on: bool) -> void:
 		var undo_redo_data : Array = []
 		for i in Global.held_sprites:
 			if i.sprite_type == "Sprite2D" or  i.sprite_type == "Mesh":
-				var d = submit_to_undo_redo_manager(i, "flip_sprite_v", Global.current_state, i.sprite_data.flip_sprite_h , toggled_on)
+				var d = submit_to_undo_redo_manager(i, "flip_sprite_v", Global.current_state, i.sprite_data.flip_sprite_v , toggled_on)
 				i.sprite_data.flip_sprite_v = toggled_on
 				if i.get_value("flip_sprite_v"):
 					i.get_node("%Sprite2D").scale.y = -1
@@ -397,7 +426,7 @@ func _on_flip_sprite_v_toggled(toggled_on: bool) -> void:
 				undo_redo_data.append(d)
 
 			elif i.sprite_type == "WiggleApp":
-				var d = submit_to_undo_redo_manager(i, "flip_v", Global.current_state, i.sprite_data.flip_h , toggled_on)
+				var d = submit_to_undo_redo_manager(i, "flip_v", Global.current_state, i.sprite_data.flip_v , toggled_on)
 				i.sprite_data.flip_v = toggled_on
 				if i.get_value("flip_v"):
 					i.get_node("%Sprite2D").scale.y = -1
@@ -429,8 +458,10 @@ func _on_clip_children_toggled(toggled_on: bool) -> void:
 
 func _on_eye_option_item_selected(index: int) -> void:
 	if should_change:
-		var _undo_redo_data : Array = []
+		var undo_redo_data : Array = []
 		for i in Global.held_sprites:
+			var old_blink: bool = i.sprite_data.should_blink
+			var old_open: bool = i.sprite_data.open_eyes
 			match index:
 				0:
 					i.sprite_data.should_blink = false
@@ -441,16 +472,22 @@ func _on_eye_option_item_selected(index: int) -> void:
 					i.sprite_data.should_blink = true
 					i.sprite_data.open_eyes = false
 
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "should_blink", Global.current_state, old_blink, i.sprite_data.should_blink))
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "open_eyes", Global.current_state, old_open, i.sprite_data.open_eyes))
 			StateButton.multi_edit(i.sprite_data.should_blink, "should_blink", i, i.states)
 			StateButton.multi_edit(i.sprite_data.open_eyes, "open_eyes", i, i.states)
+			i.save_state(Global.current_state)
 
-
+		if not undo_redo_data.is_empty():
+			UndoRedoManager.push_data(undo_redo_data)
 		Global.blink.emit()
 
 func _on_mouth_option_item_selected(index: int) -> void:
 	if should_change:
-		var _undo_redo_data : Array = []
+		var undo_redo_data : Array = []
 		for i in Global.held_sprites:
+			var old_talk: bool = i.sprite_data.should_talk
+			var old_open: bool = i.sprite_data.open_mouth
 			match index:
 				0:
 					i.sprite_data.should_talk = false
@@ -460,20 +497,32 @@ func _on_mouth_option_item_selected(index: int) -> void:
 				2:
 					i.sprite_data.should_talk = true
 					i.sprite_data.open_mouth = false
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "should_talk", Global.current_state, old_talk, i.sprite_data.should_talk))
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "open_mouth", Global.current_state, old_open, i.sprite_data.open_mouth))
 			StateButton.multi_edit(i.sprite_data.should_talk, "should_talk", i, i.states)
 			StateButton.multi_edit(i.sprite_data.open_mouth, "open_mouth", i, i.states)
+			i.save_state(Global.current_state)
+		if not undo_redo_data.is_empty():
+			UndoRedoManager.push_data(undo_redo_data)
 		Global.not_speaking.emit()
 
 func _on_rest_mode_option_item_selected(index: int) -> void:
-	for i in Global.held_sprites:
-		i.rest_mode = index
+	if should_change:
+		var undo_redo_data : Array = []
+		for i in Global.held_sprites:
+			var old_rest: int = i.rest_mode
+			i.rest_mode = index
+			undo_redo_data.append(submit_to_undo_redo_manager(i, "rest_mode", Global.current_state, old_rest, index))
+		if not undo_redo_data.is_empty():
+			UndoRedoManager.push_data(undo_redo_data)
 
 func submit_to_undo_redo_manager(node, action, state, value, new_value) -> Dictionary:
 	var d = {
 				node = node,
+				sprite_id = node.sprite_id,
 				action = action,
 				state = state,
 				value = value,
-				new_val =new_value
+				new_val = new_value
 			}
 	return d

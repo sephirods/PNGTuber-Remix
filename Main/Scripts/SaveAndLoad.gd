@@ -601,6 +601,9 @@ func load_model(path: String) -> void:
 	for i in get_tree().get_nodes_in_group("Sprites"):
 		i.old_reposition()
 		i.reference_ik_target()
+		i.sprite_data.position = i.position
+		if i.states.size() > 0 and i.states[0] is Dictionary:
+			i.states[0]["position"] = i.position
 		
 
 	Global.slider_values.emit(Global.settings_dict)
@@ -1154,6 +1157,7 @@ func capture_memory_snapshot() -> Dictionary:
 	for sprt in sprites:
 		if sprt == null or not is_instance_valid(sprt):
 			continue
+		sprt.sprite_data.position = sprt.position
 		sprt.save_state(Global.current_state)
 		var cleaned_array := []
 		for st in sprt.states:
@@ -1168,6 +1172,9 @@ func capture_memory_snapshot() -> Dictionary:
 			"sprite_name": sprt.sprite_name,
 			"sprite_id": sprt.sprite_id,
 			"parent_id": sprt.parent_id,
+			"saved_global_position": sprt.global_position,
+			"saved_local_position": sprt.position,
+			"saved_offset": sprt.sprite_data.offset,
 			"sprite_type": sprt.sprite_type,
 			"is_asset": sprt.is_asset,
 			"saved_event": sprt.saved_event,
@@ -1288,6 +1295,16 @@ func restore_memory_snapshot(snap: Dictionary) -> void:
 			for _l in range(state_count - i.states.size()):
 				i.states.append(i.sprite_data.duplicate(true))
 
+	var saved_transforms: Dictionary = {}
+	for sprite in snap.get("sprites_array", []):
+		if sprite is Dictionary and sprite.has("sprite_id"):
+			saved_transforms[sprite["sprite_id"]] = {
+				"has_local": sprite.has("saved_local_position"),
+				"local_pos": sprite.get("saved_local_position", Vector2.ZERO),
+				"has_offset": sprite.has("saved_offset"),
+				"offset": sprite.get("saved_offset", Vector2.ZERO),
+			}
+
 	var target_state: int = clampi(saved_state, 0, maxi(state_count - 1, 0))
 	Global.current_state = target_state
 	Global.load_sprite_states(target_state)
@@ -1296,6 +1313,18 @@ func restore_memory_snapshot(snap: Dictionary) -> void:
 	for i in get_tree().get_nodes_in_group("Sprites"):
 		i.old_reposition()
 		i.reference_ik_target()
+		if saved_transforms.has(i.sprite_id):
+			var st_info: Dictionary = saved_transforms[i.sprite_id]
+			if st_info["has_local"]:
+				var lp: Vector2 = st_info["local_pos"]
+				i.position = lp
+				i.sprite_data.position = lp
+			if st_info["has_offset"]:
+				var lo: Vector2 = st_info["offset"]
+				i.sprite_data.offset = lo
+				if i.has_node("%Sprite2D"):
+					i.get_node("%Sprite2D").position = i.get_value("offset")
+			i.save_state(target_state)
 
 	var selected_ids: Array = snap.get("selected_ids", [])
 	var restored_held: Array[SpriteObject] = []

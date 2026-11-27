@@ -60,7 +60,11 @@ func _on_window_size_changed() -> void:
 func _input(event: InputEvent) -> void:
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused is LineEdit or focused is TextEdit:
-		return
+		var is_spinbox_line := (focused is LineEdit) and (focused.get_parent() is SpinBox)
+		if is_spinbox_line and Global.mode == 0 and (event.is_action_pressed("ui_undo", false, true) or event.is_action_pressed("ui_redo", false, true)):
+			focused.release_focus()
+		else:
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_TAB and not event.ctrl_pressed and not event.alt_pressed:
 			var ctrl: Control = Global.main.get_node_or_null("%Control") as Control

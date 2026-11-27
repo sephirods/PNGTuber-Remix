@@ -314,22 +314,48 @@ func get_sprite_states(state):
 	update_layer_visib.emit()
 	update_anim.emit()
 
+var _origin_key_undo_start: Dictionary = {}
+var _sprite_key_undo_start: Dictionary = {}
+
 func _input(_event : InputEvent):
+	var rot_undo: Array = []
 	for i in held_sprites:
 		if i != null && is_instance_valid(i):
 			if Input.is_action_pressed("ctrl"):
 				if Input.is_action_pressed("scrollup"):
+					var old_rot: float = i.sprite_data.rotation
 					i.sprite_data.rotation -= 0.05
 					rot(i)
+					rot_undo.append({
+						"node": i,
+						"sprite_id": i.sprite_id,
+						"action": "rotation",
+						"value": old_rot,
+						"new_val": i.sprite_data.rotation,
+						"state": current_state
+					})
 
 				elif Input.is_action_pressed("scrolldown"):
+					var old_rot: float = i.sprite_data.rotation
 					i.sprite_data.rotation += 0.05
 					rot(i)
+					rot_undo.append({
+						"node": i,
+						"sprite_id": i.sprite_id,
+						"action": "rotation",
+						"value": old_rot,
+						"new_val": i.sprite_data.rotation,
+						"state": current_state
+					})
+	if not rot_undo.is_empty():
+		UndoRedoManager.push_data(rot_undo)
 
 func offset(i):
 	i.get_node("%Grab").anchors_preset = Control.LayoutPreset.PRESET_FULL_RECT
 	i.sprite_data.position = i.position
 	i.sprite_data.offset = i.get_node("%Sprite2D").position
+	StateButton.multi_edit(i.sprite_data.position, "position", i, i.states)
+	StateButton.multi_edit(i.sprite_data.offset, "offset", i, i.states)
 	i.save_state(current_state)
 
 	update_offset_spins.emit()
@@ -344,7 +370,76 @@ func _process(delta):
 		moving_origin(delta)
 		moving_sprite(delta)
 
+func _commit_origin_key_undo() -> void:
+	if _origin_key_undo_start.is_empty():
+		return
+	var undo_entries: Array = []
+	for s in _origin_key_undo_start.keys():
+		if s != null and is_instance_valid(s):
+			var snap: Dictionary = _origin_key_undo_start[s]
+			var old_pos: Vector2 = snap["position"]
+			var old_off: Vector2 = snap["offset"]
+			if not s.sprite_data.position.is_equal_approx(old_pos) or not s.sprite_data.offset.is_equal_approx(old_off):
+				undo_entries.append({
+					"node": s,
+					"sprite_id": s.sprite_id,
+					"action": "position",
+					"value": old_pos,
+					"new_val": s.sprite_data.position,
+					"state": current_state
+				})
+				undo_entries.append({
+					"node": s,
+					"sprite_id": s.sprite_id,
+					"action": "offset",
+					"value": old_off,
+					"new_val": s.sprite_data.offset,
+					"state": current_state
+				})
+	_origin_key_undo_start.clear()
+	if not undo_entries.is_empty():
+		UndoRedoManager.push_data(undo_entries)
+
+func _commit_sprite_key_undo() -> void:
+	if _sprite_key_undo_start.is_empty():
+		return
+	var undo_entries: Array = []
+	for s in _sprite_key_undo_start.keys():
+		if s != null and is_instance_valid(s):
+			var old_pos: Vector2 = _sprite_key_undo_start[s]
+			if not s.sprite_data.position.is_equal_approx(old_pos):
+				undo_entries.append({
+					"node": s,
+					"sprite_id": s.sprite_id,
+					"action": "position",
+					"value": old_pos,
+					"new_val": s.sprite_data.position,
+					"state": current_state
+				})
+	_sprite_key_undo_start.clear()
+	if not undo_entries.is_empty():
+		UndoRedoManager.push_data(undo_entries)
+
 func moving_origin(delta):
+	var arrow_pressed: bool = (
+		Input.is_action_pressed("up")
+		or Input.is_action_pressed("down")
+		or Input.is_action_pressed("left")
+		or Input.is_action_pressed("right")
+	)
+	if arrow_pressed and _origin_key_undo_start.is_empty():
+		for i in held_sprites:
+			if i != null and is_instance_valid(i):
+				_origin_key_undo_start[i] = {
+					"position": i.sprite_data.position,
+					"offset": i.sprite_data.offset
+				}
+	elif not arrow_pressed and not _origin_key_undo_start.is_empty():
+		_commit_origin_key_undo()
+
+	var click_origin_undo: Array = []
+	var do_ctrl_click: bool = main != null and main.can_scroll and Input.is_action_pressed("ctrl") and Input.is_action_just_pressed("lmb")
+
 	for i in held_sprites:
 		if i != null && is_instance_valid(i):
 			if Input.is_action_pressed("up"):
@@ -362,25 +457,56 @@ func moving_origin(delta):
 			elif Input.is_action_pressed("right"):
 				i.get_node("%Sprite2D").global_position.x -= 10 * delta
 				i.global_position.x += 10 * delta
-
 				offset(i)
 
+			if do_ctrl_click:
+				var old_pos: Vector2 = i.sprite_data.position
+				var old_off: Vector2 = i.sprite_data.offset
+				var of = i.get_parent().get_global_mouse_position() - i.global_position
+				i.global_position += of
+				i.get_node("%Sprite2D").global_position -= of
+				offset(i)
+				if not i.sprite_data.position.is_equal_approx(old_pos) or not i.sprite_data.offset.is_equal_approx(old_off):
+					click_origin_undo.append({
+						"node": i,
+						"sprite_id": i.sprite_id,
+						"action": "position",
+						"value": old_pos,
+						"new_val": i.sprite_data.position,
+						"state": current_state
+					})
+					click_origin_undo.append({
+						"node": i,
+						"sprite_id": i.sprite_id,
+						"action": "offset",
+						"value": old_off,
+						"new_val": i.sprite_data.offset,
+						"state": current_state
+					})
 
-		if main.can_scroll:
-			if Input.is_action_pressed("ctrl"):
-				if Input.is_action_just_pressed("lmb"):
-					var of = i.get_parent().get_global_mouse_position() - i.global_position
-					i.global_position += of
-					i.get_node("%Sprite2D").global_position -= of
-
-					offset(i)
+	if not click_origin_undo.is_empty():
+		UndoRedoManager.push_data(click_origin_undo)
 
 func rot(i):
 	i.rotation = i.get_value("rotation")
+	StateButton.multi_edit(i.sprite_data.rotation, "rotation", i, i.states)
 	i.save_state(current_state)
 	update_pos_spins.emit()
 
 func moving_sprite(delta):
+	var wasd_pressed: bool = (
+		Input.is_action_pressed("w")
+		or Input.is_action_pressed("s_move")
+		or Input.is_action_pressed("a")
+		or Input.is_action_pressed("d")
+	)
+	if wasd_pressed and _sprite_key_undo_start.is_empty():
+		for i in held_sprites:
+			if i != null and is_instance_valid(i):
+				_sprite_key_undo_start[i] = i.sprite_data.position
+	elif not wasd_pressed and not _sprite_key_undo_start.is_empty():
+		_commit_sprite_key_undo()
+
 	for i in held_sprites:
 		if i != null && is_instance_valid(i):
 			if Input.is_action_pressed("w"):
