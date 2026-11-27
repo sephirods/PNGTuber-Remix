@@ -45,6 +45,7 @@ var view_theme_submenu: PopupMenu = PopupMenu.new()
 var view_bg_submenu: PopupMenu = PopupMenu.new()
 var view_grid_submenu: PopupMenu = PopupMenu.new()
 var view_sim_submenu: PopupMenu = PopupMenu.new()
+var view_panels_submenu: PopupMenu = PopupMenu.new()
 var window_panels_submenu: PopupMenu = PopupMenu.new()
 var grid_size_dialog: AcceptDialog = null
 var grid_size_spinbox: SpinBox = null
@@ -141,7 +142,12 @@ func _setup_studio_topbar_tools() -> void:
 	if edit_btn != null:
 		hbox.move_child(view_menu_btn, edit_btn.get_index() + 1)
 
+	view_panels_submenu.hide_on_checkable_item_selection = false
+	window_panels_submenu.hide_on_checkable_item_selection = false
+
 	var vp := view_menu_btn.get_popup()
+	vp.add_submenu_node_item("Workspace Panels", view_panels_submenu, 5)
+	vp.add_separator()
 	vp.add_submenu_node_item("Mode", view_mode_submenu, 0)
 	vp.add_submenu_node_item("UI Theme", view_theme_submenu, 1)
 	vp.add_submenu_node_item("Background Color", view_bg_submenu, 2)
@@ -152,6 +158,7 @@ func _setup_studio_topbar_tools() -> void:
 	vp.add_check_item("Pause Movement", 11)
 	view_menu_btn.about_to_popup.connect(_refresh_view_menu)
 	vp.id_pressed.connect(_on_view_menu_pressed)
+	view_panels_submenu.id_pressed.connect(_on_window_panels_id_pressed)
 	view_mode_submenu.id_pressed.connect(_on_mode_id_pressed)
 	view_theme_submenu.id_pressed.connect(func(id: int):
 		Settings._on_ui_theme_button_item_selected(id)
@@ -478,6 +485,7 @@ func _refresh_view_menu() -> void:
 	view_sim_submenu.add_item("Trigger Blink Once", 1)
 	view_sim_submenu.add_check_item("Hold Eyes Closed", 2)
 	view_sim_submenu.set_item_checked(2, Global.simulated_blink == "closed")
+	_refresh_window_panels_submenu()
 	_update_sim_quick_buttons()
 
 
@@ -527,30 +535,32 @@ func _on_view_sim_pressed(id: int) -> void:
 
 
 func _refresh_window_panels_submenu() -> void:
-	window_panels_submenu.clear()
 	var dm := _get_dock_manager()
 	var items := [
 		["preview", "Image & Normal Map", 0],
 		["tools", "Sprite Tools", 1],
-		["sprites", "Sprites Tree", 2],
+		["sprites", "Sprites", 2],
 		["file_manager", "File Manager", 3],
 		["inspector", "Inspector", 4],
 		["states", "States", 5],
 	]
-	for entry in items:
-		var p_id: String = entry[0]
-		var label: String = entry[1]
-		var item_id: int = entry[2]
-		window_panels_submenu.add_check_item(label, item_id)
-		var vis := true
-		if dm != null and dm.has_method("is_panel_visible"):
-			vis = dm.is_panel_visible(p_id)
-		var idx := window_panels_submenu.get_item_index(item_id)
-		if idx != -1:
-			window_panels_submenu.set_item_checked(idx, vis)
-	window_panels_submenu.add_separator()
-	window_panels_submenu.add_item("Dock All Floating Panels", 10)
-	window_panels_submenu.add_item("Reset Workspace Layout (Default)", 11)
+	for sub: PopupMenu in [view_panels_submenu, window_panels_submenu]:
+		sub.clear()
+		for entry in items:
+			var p_id: String = entry[0]
+			var label: String = entry[1]
+			var item_id: int = entry[2]
+			sub.add_check_item(label, item_id)
+			var vis := true
+			if dm != null and dm.has_method("is_panel_visible"):
+				vis = dm.is_panel_visible(p_id)
+			var idx: int = sub.get_item_index(item_id)
+			if idx != -1:
+				sub.set_item_checked(idx, vis)
+		sub.add_separator()
+		sub.add_item("Show All Panels", 9)
+		sub.add_item("Dock All Floating Panels", 10)
+		sub.add_item("Reset Workspace Layout (Default)", 11)
 
 
 func _on_window_panels_id_pressed(id: int) -> void:
@@ -560,6 +570,8 @@ func _on_window_panels_id_pressed(id: int) -> void:
 	var id_map := {0: "preview", 1: "tools", 2: "sprites", 3: "file_manager", 4: "inspector", 5: "states"}
 	if id_map.has(id):
 		dm.toggle_panel_visible(id_map[id])
+	elif id == 9:
+		dm.show_all_panels()
 	elif id == 10:
 		dm.dock_all_panels()
 	elif id == 11:

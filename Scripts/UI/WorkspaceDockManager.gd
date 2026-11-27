@@ -584,6 +584,15 @@ func initialize(ctrl: Control) -> void:
 	_prepare_dock_hosts()
 	_wrap_panels()
 	_load_layout_from_settings()
+	if int(Settings.theme_settings.right) > -110:
+		var r_off := int(layout_state.get("right_split", -145))
+		var l_off := int(layout_state.get("left_split", 60))
+		Settings.theme_settings.left = l_off
+		Settings.theme_settings.right = r_off
+		if main_split != null:
+			main_split.split_offset = l_off
+		if secondary_split != null:
+			secondary_split.split_offset = r_off
 	rebuild_layout()
 	Global.mode_changed.connect(func(_m): call_deferred("_sync_mesh_mode_visibility"))
 
@@ -873,8 +882,8 @@ func _default_layout() -> Dictionary:
 			"inspector": {"dock": "right", "mode": "dock", "order": 0, "visible": true, "collapsed": false, "ratio": 0.78, "dock_height": 500.0, "float_rect": [640, 90, 390, 460]},
 			"states": {"dock": "right", "mode": "dock", "order": 1, "visible": true, "collapsed": false, "ratio": 0.22, "dock_height": 130.0, "float_rect": [640, 420, 340, 140]},
 		},
-		"left_split": 260,
-		"right_split": -390,
+		"left_split": 60,
+		"right_split": -145,
 	}
 
 
@@ -1048,21 +1057,23 @@ func _populate_dock_column(host: VBoxContainer, ids: Array[String], dock_side: S
 func resize_dock_sidebar(dock_side: String, global_mouse_x: float, save_now: bool) -> void:
 	var vp_w := maxf(800.0, get_viewport().get_visible_rect().size.x)
 	if dock_side == "left" and main_split != null:
-		var new_w := clampf(global_mouse_x - main_split.global_position.x, 180.0, minf(560.0, vp_w * 0.45))
-		var off := int(round(new_w))
+		var min_l := left_side.get_combined_minimum_size().x if left_side != null else 190.0
+		var new_w := clampf(global_mouse_x - main_split.global_position.x, min_l, minf(560.0, vp_w * 0.45))
+		var off := int(round(new_w - min_l))
 		main_split.split_offset = off
 		if save_now:
 			layout_state["left_split"] = off
 			Settings.theme_settings.left = off
 			_save_layout_to_settings()
 	elif dock_side == "right" and secondary_split != null:
-		var right_edge := secondary_split.global_position.x + secondary_split.size.x
-		var new_w := clampf(right_edge - global_mouse_x, 240.0, minf(680.0, vp_w * 0.48))
-		var off := -int(round(new_w))
 		if right_side != null:
 			right_side.custom_minimum_size = Vector2(240, 0)
 		if right_panel != null:
 			right_panel.custom_minimum_size = Vector2(240, 0)
+		var min_r := right_side.get_combined_minimum_size().x if right_side != null else 240.0
+		var right_edge := secondary_split.global_position.x + secondary_split.size.x
+		var new_w := clampf(right_edge - global_mouse_x, min_r, minf(680.0, vp_w * 0.48))
+		var off := -int(round(new_w - min_r))
 		secondary_split.split_offset = off
 		if save_now:
 			layout_state["right_split"] = off
@@ -1084,7 +1095,7 @@ func _update_dock_side_visibility(left_list: Array[String], right_list: Array[St
 			right_side.custom_minimum_size = Vector2(0, 0)
 			right_panel.visible = false
 		else:
-			right_side.custom_minimum_size = Vector2(250, 0)
+			right_side.custom_minimum_size = Vector2(240, 0)
 			right_panel.visible = (Global.mode != 2) and has_right
 
 
@@ -1229,6 +1240,13 @@ func save_float_rect(p_id: String, rect: Rect2) -> void:
 	_save_layout_to_settings()
 
 
+func show_all_panels() -> void:
+	for p_id in PANEL_IDS:
+		layout_state["panels"][p_id]["visible"] = true
+	_save_layout_to_settings()
+	rebuild_layout()
+
+
 func dock_all_panels() -> void:
 	for p_id in PANEL_IDS:
 		layout_state["panels"][p_id]["mode"] = "dock"
@@ -1240,14 +1258,14 @@ func dock_all_panels() -> void:
 
 func reset_layout() -> void:
 	layout_state = _default_layout()
-	Settings.theme_settings.left = -2000
-	Settings.theme_settings.right = -410
+	Settings.theme_settings.left = 60
+	Settings.theme_settings.right = -145
 	Settings.theme_settings.properties = 0
 	Settings.theme_settings.layers = -100
 	Settings.theme_settings.file_manager = 0
 	if main_split != null:
-		main_split.split_offset = -2000
+		main_split.split_offset = 60
 	if secondary_split != null:
-		secondary_split.split_offset = -410
+		secondary_split.split_offset = -145
 	_save_layout_to_settings()
 	rebuild_layout()
